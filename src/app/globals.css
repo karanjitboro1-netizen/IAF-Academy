@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+:root {
+  --background: #f8fafc;
+  --foreground: #0f172a;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-inter), var(--font-devanagari), system-ui, -apple-system, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Disable text selection, long-press callout, and drag on protected exam & answer key views */
+.exam-protected,
+.exam-protected * {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Block printing of protected exam papers and answer keys */
+@media print {
+  .exam-protected {
+    display: none !important;
+  }
+
+  body::after {
+    content: "Printing examination questions, answer keys, and results is disabled in IAF Prep.";
+    display: block;
+    padding: 40px;
+    font-size: 16px;
+    font-weight: 700;
+    color: #0b2545;
+    text-align: center;
+  }
+}

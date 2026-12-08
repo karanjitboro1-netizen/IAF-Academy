@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0B2545" />
+    <title>IAF Prep</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        background: linear-gradient(135deg, #061830, #0b2545, #133b6e);
+        color: #fff;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+      .card {
+        max-width: 440px;
+        width: 100%;
+        background: #ffffff;
+        color: #0f172a;
+        border-radius: 18px;
+        padding: 28px;
+        box-shadow: 0 24px 48px rgba(0, 0, 0, 0.35);
+        text-align: center;
+      }
+      .badge {
+        display: inline-block;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: #e0f2fe;
+        color: #0369a1;
+        font-size: 12px;
+        font-weight: 700;
+        margin-bottom: 12px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 22px;
+        color: #0b2545;
+      }
+      p {
+        margin: 0 0 14px;
+        font-size: 14px;
+        line-height: 1.55;
+        color: #475569;
+      }
+      button {
+        background: #0b2545;
+        color: #fff;
+        border: none;
+        border-radius: 10px;
+        padding: 12px 20px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        width: 100%;
+      }
+      button:hover {
+        background: #133b6e;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="badge">IAF Prep · Online Examination Only</div>
+      <h1>Internet connection required</h1>
+      <p>
+        IAF Prep requires an active internet connection to load examinations,
+        run the server-synced timer, and save your test history securely.
+      </p>
+      <p style="font-size: 13px; color: #64748b">
+        ऑनलाइन परीक्षा देने और परिणाम सहेजने के लिए कृपया इंटरनेट से जुड़ें।
+      </p>
+      <button onclick="window.location.reload()">Retry Connection / पुनः प्रयास करें</button>
+    </div>
+  </body>
+</html>

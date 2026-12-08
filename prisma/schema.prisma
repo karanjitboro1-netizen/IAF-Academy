@@ -1,0 +1,119 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model SiteSetting {
+  id              String   @id @default("default")
+  academyName     String   @default("IAF – Indian Air Force Academy")
+  cadetName       String   @default("Cadet")
+  targetGoal      String   @default("Foundation (Class 6–9) → Indian Air Force")
+  defaultLanguage String   @default("en")
+  updatedAt       DateTime @updatedAt
+}
+
+model Question {
+  id            String         @id @default(cuid())
+  subject       String         // MATH | SCIENCE | ENGLISH | REASONING | GK | IAF_DEFENCE
+  topic         String
+  difficulty    String         @default("LEVEL_1") // LEVEL_1 | LEVEL_2 | LEVEL_3
+  examTrack     String         @default("FOUNDATION_6_9") // FOUNDATION_6_9 | NDA | IAF_AGNIVEER | AFCAT
+  questionEn    String
+  questionHi    String
+  optionsEn     String         // JSON array of 4 strings
+  optionsHi     String         // JSON array of 4 strings
+  correctOption Int            // 0, 1, 2, or 3
+  explanationEn String
+  explanationHi String
+  isActive      Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  examQuestions ExamQuestion[]
+  answers       AttemptAnswer[]
+
+  @@index([subject, difficulty])
+  @@index([examTrack])
+}
+
+model Exam {
+  id              String         @id @default(cuid())
+  titleEn         String
+  titleHi         String
+  descriptionEn   String         @default("")
+  descriptionHi   String         @default("")
+  type            String         // DAILY | SUNDAY_MOCK | SUBJECT
+  subjectFilter   String?        // Null for multi-subject mocks; subject code for subject-wise/daily
+  examTrack       String         @default("FOUNDATION_6_9") // FOUNDATION_6_9 | NDA | IAF_AGNIVEER | AFCAT
+  difficulty      String         @default("LEVEL_1") // LEVEL_1 | LEVEL_2 | LEVEL_3 | PROGRESSIVE
+  durationMinutes Int
+  marksPerCorrect Float          @default(1)
+  negativeMarks   Float          @default(0)
+  scheduledDate   String?        // YYYY-MM-DD (used for Daily / Sunday Mock schedule)
+  isPublished     Boolean        @default(true)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  questions       ExamQuestion[]
+  attempts        TestAttempt[]
+
+  @@index([type, isPublished])
+  @@index([scheduledDate])
+}
+
+model ExamQuestion {
+  id          String   @id @default(cuid())
+  examId      String
+  questionId  String
+  sectionName String   @default("General")
+  orderIndex  Int
+  exam        Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  question    Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([examId, questionId])
+  @@index([examId, orderIndex])
+}
+
+model TestAttempt {
+  id                   String          @id @default(cuid())
+  examId               String
+  candidateName        String          @default("Cadet")
+  status               String          @default("IN_PROGRESS") // IN_PROGRESS | COMPLETED
+  preferredLang        String          @default("en") // en | hi | both
+  startedAt            DateTime        @default(now())
+  submittedAt          DateTime?
+  expiresAt            DateTime
+  timeSpentSeconds     Int             @default(0)
+  remainingSeconds     Int             @default(0)
+  currentQuestionIndex Int             @default(0)
+  totalQuestions       Int             @default(0)
+  correctCount         Int             @default(0)
+  incorrectCount       Int             @default(0)
+  unattemptedCount     Int             @default(0)
+  score                Float           @default(0)
+  maxScore             Float           @default(0)
+  percentage           Float           @default(0)
+  sectionBreakdown     String?         // JSON array of per-subject/section scores
+  exam                 Exam            @relation(fields: [examId], references: [id], onDelete: Cascade)
+  answers              AttemptAnswer[]
+
+  @@index([examId, status])
+  @@index([startedAt])
+}
+
+model AttemptAnswer {
+  id               String      @id @default(cuid())
+  attemptId        String
+  questionId       String
+  selectedOption   Int?        // 0..3 or null
+  status           String      @default("NOT_VISITED") // NOT_VISITED | NOT_ANSWERED | ANSWERED | MARKED_REVIEW | ANSWERED_MARKED
+  isCorrect        Boolean?
+  timeSpentSeconds Int         @default(0)
+  attempt          TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question         Question    @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, questionId])
+  @@index([attemptId])
+}
