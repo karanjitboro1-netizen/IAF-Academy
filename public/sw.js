@@ -1,4 +1,4 @@
-const STATIC_CACHE = "iaf-prep-static-v2";
+const STATIC_CACHE = "iaf-prep-static-v3";
 
 const PRECACHE_URLS = [
   "/offline.html",
