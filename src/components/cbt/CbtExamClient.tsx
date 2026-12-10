@@ -22,7 +22,6 @@ import {
   type LangMode,
   type SubjectCode,
 } from "@/lib/constants";
-import { ExamContentGuard } from "@/components/security/ExamContentGuard";
 
 export interface CbtQuestion {
   index: number;
@@ -362,13 +361,7 @@ export function CbtExamClient({ initialData }: { initialData: CbtInitialData }) 
   const timerWarn = secondsLeft <= 300 && secondsLeft > 60;
 
   return (
-    <ExamContentGuard
-      candidateName={initialData.attempt.candidateName}
-      sessionLabel={initialData.attempt.id.slice(-8)}
-      mode="exam"
-      lang={lang}
-    >
-      <div className="min-h-screen flex flex-col bg-slate-100 select-none">
+      <div className="min-h-screen flex flex-col bg-slate-100 ">
       {/* Official CBT Top Header */}
       <header className="sticky top-0 z-30 bg-[#0B2545] text-white border-b border-sky-900 shadow-sm">
         <div className="px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
@@ -849,7 +842,7 @@ export function CbtExamClient({ initialData }: { initialData: CbtInitialData }) 
         </div>
       )}
       </div>
-    </ExamContentGuard>
+
   );
 }
 
@@ -966,3 +959,4 @@ function PaletteContent({
     </div>
   );
 }
+

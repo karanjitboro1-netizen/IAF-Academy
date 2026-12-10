@@ -16,7 +16,6 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { SUBJECTS, type SubjectCode } from "@/lib/constants";
 import { formatDateIST } from "@/lib/i18n";
 import type { SectionSummary } from "@/lib/evaluator";
-import { ExamContentGuard } from "@/components/security/ExamContentGuard";
 
 export interface ResultQuestionItem {
   index: number;
@@ -119,12 +118,6 @@ export function ResultsClient({ attempt, exam, questions }: ResultsProps) {
   }
 
   return (
-    <ExamContentGuard
-      candidateName={attempt.candidateName}
-      sessionLabel={attempt.id.slice(-8)}
-      mode="results"
-      lang={lang}
-    >
       <div className="space-y-6">
       {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -459,6 +452,7 @@ export function ResultsClient({ attempt, exam, questions }: ResultsProps) {
         </div>
       </section>
       </div>
-    </ExamContentGuard>
+
   );
 }
+
