@@ -2042,7 +2042,7 @@ async function handleExplanationFileSelect(
             }`}
           >
             <Flag className="w-4 h-4" />
-            <span>IAF Operations</span>
+            <span>Military Operations</span>
           </button>
         )}
         {userRole === "OWNER" && (
