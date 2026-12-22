@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import { getServerSession } from "@/lib/auth";
+import { getSecuritySettings } from "@/lib/rbac";
 import { prisma } from "@/lib/db";
 import { safeParseOptions, type AnswerStatus, type LangMode } from "@/lib/constants";
 import { CbtExamClient } from "@/components/cbt/CbtExamClient";
@@ -10,9 +12,14 @@ export default async function ExamPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const session = await getServerSession();
+  if (!session) {
+    redirect("/login");
+  }
+
   const { id } = await params;
 
-  const attempt = await prisma.testAttempt.findUnique({
+  let attempt = await prisma.testAttempt.findUnique({
     where: { id },
     include: {
       exam: {
@@ -27,13 +34,61 @@ export default async function ExamPage({
     },
   });
 
-  if (!attempt) {
+  if (!attempt || attempt.userId !== session.userId) {
     redirect("/tests");
   }
 
   if (attempt.status === "COMPLETED") {
     redirect(`/results/${attempt.id}`);
   }
+
+  // Resume paused attempt smoothly when reopened by its owner
+  if (attempt.isPaused) {
+    const resumeSec = Math.max(
+      1,
+      attempt.remainingSeconds || attempt.exam.durationMinutes * 60
+    );
+    await prisma.$transaction([
+      prisma.testAttempt.update({
+        where: { id: attempt.id },
+        data: {
+          isPaused: false,
+          pausedAt: null,
+          expiresAt: new Date(Date.now() + resumeSec * 1000),
+        },
+      }),
+      prisma.attemptPauseEvent.create({
+        data: {
+          attemptId: attempt.id,
+          userId: session.userId,
+          accountRole: session.role,
+          action: "RESUME",
+          questionIndex: attempt.currentQuestionIndex,
+          remainingSeconds: resumeSec,
+        },
+      }),
+    ]);
+    const refreshed = await prisma.testAttempt.findUnique({
+      where: { id: attempt.id },
+      include: {
+        exam: {
+          include: {
+            questions: {
+              include: { question: true },
+              orderBy: { orderIndex: "asc" },
+            },
+          },
+        },
+        answers: true,
+      },
+    });
+    if (!refreshed) {
+      redirect("/tests");
+    }
+    attempt = refreshed;
+  }
+
+  const security = await getSecuritySettings();
 
   const remainingSeconds = Math.max(
     0,
@@ -43,6 +98,7 @@ export default async function ExamPage({
   const answerMap = new Map(attempt.answers.map((a) => [a.questionId, a]));
 
   const initialData = {
+    allowPauseResume: security.allowPauseResume || session.role === "OWNER",
     attempt: {
       id: attempt.id,
       examId: attempt.examId,

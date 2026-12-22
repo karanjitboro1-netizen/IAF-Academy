@@ -44,6 +44,8 @@ interface ExamItem {
 interface DashboardProps {
   cadetName: string;
   targetGoal: string;
+  welcomeMessageEn: string;
+  welcomeMessageHi: string;
   exams: ExamItem[];
   summary: {
     totalTests: number;
@@ -89,6 +91,8 @@ function getNextSundayCountdown() {
 export function DashboardClient({
   cadetName,
   targetGoal,
+  welcomeMessageEn,
+  welcomeMessageHi,
   exams,
   summary,
   subjectMastery,
@@ -103,8 +107,13 @@ export function DashboardClient({
     const timer = setInterval(() => {
       setCountdown(getNextSundayCountdown());
     }, 60_000);
-    return () => clearInterval(timer);
-  }, []);
+    const onUpdated = () => router.refresh();
+    window.addEventListener("iaf:catalog-updated", onUpdated);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("iaf:catalog-updated", onUpdated);
+    };
+  }, [router]);
 
   const sundayMocks = exams.filter((e) => e.type === "SUNDAY_MOCK");
   const dailyTests = exams.filter((e) => e.type === "DAILY");
@@ -122,6 +131,7 @@ export function DashboardClient({
       if (res.ok && data.attemptId) {
         router.push(`/exam/${data.attemptId}`);
       } else {
+        alert(data.error || t("Could not start examination.", "परीक्षा शुरू नहीं हो सकी।"));
         setStartingExamId(null);
       }
     } catch {
@@ -151,10 +161,7 @@ export function DashboardClient({
               {t(`Jai Hind, ${cadetName}!`, `जय हिंद, ${cadetName}!`)}
             </h1>
             <p className="text-sm sm:text-base text-sky-100/90">
-              {t(
-                "Stay consistent with your daily MCQ drills and Sunday Full-Length Mocks to build your foundation for the Indian Air Force.",
-                "भारतीय वायु सेना की मजबूत नींव बनाने के लिए रोज़ाना अभ्यास सेट और रविवार पूर्ण-लंबाई मॉक टेस्ट हल करें।"
-              )}
+              {lang === "hi" ? welcomeMessageHi : welcomeMessageEn}
             </p>
           </div>
 
@@ -397,8 +404,8 @@ export function DashboardClient({
                 </h3>
                 <p className="text-xs text-slate-600">
                   {t(
-                    "Learn about Tejas, Rafale, PVC heroes, and how to progress from Class 6–9 to NDA & AFCAT.",
-                    "तेजस, राफेल, परमवीर चक्र नायकों और कक्षा 6–9 से NDA व AFCAT की तैयारी का मार्ग जानें।"
+                    "Learn about Tejas, Rafale, PVC heroes, and how to progress from Class 6–12 to NDA & AFCAT.",
+                    "तेजस, राफेल, परमवीर चक्र नायकों और कक्षा 6–12 से NDA व AFCAT की तैयारी का मार्ग जानें।"
                   )}
                 </p>
               </div>

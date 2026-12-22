@@ -6,5 +6,11 @@ export default async function HomePage() {
   if (!session) {
     redirect("/login");
   }
+  if (session.role === "OWNER") {
+    redirect("/owner");
+  }
+  if (session.role === "MENTOR") {
+    redirect("/mentor");
+  }
   redirect("/dashboard");
 }

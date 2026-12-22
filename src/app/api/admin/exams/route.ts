@@ -1,15 +1,24 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "@/lib/auth";
+import { bumpCatalogVersion } from "@/lib/exam-sync";
+import { sendExamPublishedNotifications } from "@/lib/push";
+import {
+  getSecuritySettings,
+  requireAdminOrMentorPermission,
+} from "@/lib/rbac";
 import { prisma } from "@/lib/db";
 
 export async function GET() {
-  const session = await getServerSession();
-  if (!session || session.role !== "MENTOR") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminOrMentorPermission([
+    "canCreateExams",
+    "canEditExams",
+    "canPublishExams",
+    "canDeleteExams",
+  ]);
+  if (auth.error) return auth.error;
 
   const exams = await prisma.exam.findMany({
     include: {
+      questions: { select: { questionId: true }, orderBy: { orderIndex: "asc" } },
       _count: { select: { questions: true, attempts: true } },
     },
     orderBy: [{ createdAt: "desc" }],
@@ -19,9 +28,15 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const session = await getServerSession();
-  if (!session || session.role !== "MENTOR") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const auth = await requireAdminOrMentorPermission("canCreateExams");
+  if (auth.error) return auth.error;
+
+  const security = await getSecuritySettings();
+  if (auth.session.role === "MENTOR" && !security.allowMentorExamCreation) {
+    return NextResponse.json(
+      { error: "Mentor exam creation is disabled in Security Settings." },
+      { status: 403 }
+    );
   }
 
   let body: {
@@ -148,7 +163,10 @@ export async function POST(request: Request) {
       marksPerCorrect: Math.max(0.5, Number(body.marksPerCorrect ?? 1)),
       negativeMarks: Math.max(0, Number(body.negativeMarks ?? 0)),
       scheduledDate: body.scheduledDate || null,
-      isPublished: true,
+      isPublished:
+        auth.session.role === "OWNER" ||
+        (auth.permissions.canPublishExams &&
+          !security.requireOwnerApprovalToPublish),
       questions: {
         create: selectedQuestions.map((q, index) => ({
           questionId: q.id,
@@ -161,6 +179,17 @@ export async function POST(request: Request) {
       _count: { select: { questions: true } },
     },
   });
+
+  if (exam.isPublished) {
+    await bumpCatalogVersion();
+    await sendExamPublishedNotifications({
+      id: exam.id,
+      titleEn: exam.titleEn,
+      titleHi: exam.titleHi,
+      questionCount: exam._count.questions,
+      durationMinutes: exam.durationMinutes,
+    }).catch(() => {});
+  }
 
   return NextResponse.json({ ok: true, exam });
 }

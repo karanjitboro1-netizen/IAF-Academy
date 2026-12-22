@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { getServerSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { SUBJECT_LIST } from "@/lib/constants";
 import { HistoryClient } from "@/components/history/HistoryClient";
@@ -5,8 +7,13 @@ import { HistoryClient } from "@/components/history/HistoryClient";
 export const dynamic = "force-dynamic";
 
 export default async function HistoryPage() {
+  const session = await getServerSession();
+  if (!session) {
+    redirect("/login");
+  }
+
   const completedAttempts = await prisma.testAttempt.findMany({
-    where: { status: "COMPLETED" },
+    where: { status: "COMPLETED", userId: session.userId },
     include: {
       exam: {
         select: {

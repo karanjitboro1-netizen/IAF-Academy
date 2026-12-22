@@ -1,24 +1,38 @@
+import { redirect } from "next/navigation";
+import { getServerSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { TestsCatalogClient } from "@/components/tests/TestsCatalogClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function TestsPage() {
+  const session = await getServerSession();
+  if (!session) {
+    redirect("/login");
+  }
+
   const exams = await prisma.exam.findMany({
     where: { isPublished: true },
     include: {
       questions: { select: { id: true } },
       attempts: {
+        where: { userId: session.userId },
         orderBy: { startedAt: "desc" },
         select: { id: true, status: true, percentage: true },
       },
     },
-    orderBy: [{ type: "asc" }, { scheduledDate: "desc" }, { createdAt: "asc" }],
+    orderBy: [{ type: "asc" }, { scheduledDate: "desc" }, { createdAt: "desc" }],
   });
 
   const payload = exams.map((e) => {
-    const inProgress = e.attempts.find((a) => a.status === "IN_PROGRESS");
-    const completed = e.attempts.filter((a) => a.status === "COMPLETED");
+    const latestAttempt = e.attempts[0];
+
+const inProgress =
+  latestAttempt?.status === "IN_PROGRESS" ? latestAttempt : null;
+
+const completed = e.attempts.filter(
+  (a) => a.status === "COMPLETED"
+);
     const best =
       completed.length > 0
         ? Math.max(...completed.map((a) => a.percentage))

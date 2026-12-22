@@ -1,22 +1,37 @@
 import { NextResponse } from "next/server";
+import { getMentorPermissionsForUser } from "@/lib/accounts";
 import { prisma } from "@/lib/db";
 import { evaluateAttempt } from "@/lib/evaluator";
+import { requireAuthenticated } from "@/lib/rbac";
 
 export async function POST(request: Request) {
+  const auth = await requireAuthenticated();
+  if (auth.error) return auth.error;
+
+  const { session } = auth;
+  if (session.role === "MENTOR") {
+    const permissions = await getMentorPermissionsForUser(session.userId);
+    if (!permissions.canTakeExams) {
+      return NextResponse.json(
+        { error: "Forbidden: Mentor exam taking is disabled by Owner." },
+        { status: 403 }
+      );
+    }
+  }
+
   let body: { examId?: string; forceNew?: boolean; preferredLang?: string };
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const examId = body.examId;
-  if (!examId) {
+  if (!body.examId) {
     return NextResponse.json({ error: "examId is required" }, { status: 400 });
   }
 
   const exam = await prisma.exam.findUnique({
-    where: { id: examId },
+    where: { id: body.examId },
     include: {
       questions: {
         include: { question: true },
@@ -27,32 +42,67 @@ export async function POST(request: Request) {
 
   if (!exam || !exam.isPublished || exam.questions.length === 0) {
     return NextResponse.json(
-      { error: "Exam not found or has no questions" },
+      { error: "Examination not found or has no questions" },
       { status: 404 }
     );
   }
 
-  const existingInProgress = await prisma.testAttempt.findFirst({
-    where: { examId: exam.id, status: "IN_PROGRESS" },
-    include: {
-      answers: true,
-    },
+  // Strictly scope attempt lookup to the authenticated userId (prevents Cadet/Mentor mixing)
+  const latestAttempt = await prisma.testAttempt.findFirst({
+    where: { examId: exam.id, userId: session.userId },
+    include: { answers: true },
     orderBy: { startedAt: "desc" },
   });
 
-  if (existingInProgress) {
-    const isExpired = Date.now() >= existingInProgress.expiresAt.getTime();
+  if (latestAttempt?.status === "IN_PROGRESS") {
+    if (latestAttempt.isPaused && !body.forceNew) {
+      const resumeRemaining = Math.max(
+        1,
+        latestAttempt.remainingSeconds || exam.durationMinutes * 60
+      );
+      await prisma.$transaction([
+        prisma.testAttempt.update({
+          where: { id: latestAttempt.id },
+          data: {
+            isPaused: false,
+            pausedAt: null,
+            expiresAt: new Date(Date.now() + resumeRemaining * 1000),
+          },
+        }),
+        prisma.attemptPauseEvent.create({
+          data: {
+            attemptId: latestAttempt.id,
+            userId: session.userId,
+            accountRole: session.role,
+            action: "RESUME",
+            questionIndex: latestAttempt.currentQuestionIndex,
+            remainingSeconds: resumeRemaining,
+          },
+        }),
+      ]);
+
+      return NextResponse.json({
+        attemptId: latestAttempt.id,
+        resumed: true,
+      });
+    }
+
+    const isExpired =
+      !latestAttempt.isPaused &&
+      Date.now() >= latestAttempt.expiresAt.getTime();
+
     if (!isExpired && !body.forceNew) {
       return NextResponse.json({
-        attemptId: existingInProgress.id,
+        attemptId: latestAttempt.id,
         resumed: true,
       });
     }
 
     // Finalize previous expired or superseded attempt cleanly
     const answerMap = new Map(
-      existingInProgress.answers.map((a) => [a.questionId, a])
+      latestAttempt.answers.map((a) => [a.questionId, a])
     );
+
     const evalResult = evaluateAttempt(
       exam.questions.map((eq) => ({
         questionId: eq.questionId,
@@ -69,16 +119,19 @@ export async function POST(request: Request) {
       for (const r of evalResult.itemResults) {
         await tx.attemptAnswer.updateMany({
           where: {
-            attemptId: existingInProgress.id,
+            attemptId: latestAttempt.id,
             questionId: r.questionId,
           },
           data: { isCorrect: r.isCorrect },
         });
       }
+
       await tx.testAttempt.update({
-        where: { id: existingInProgress.id },
+        where: { id: latestAttempt.id },
         data: {
           status: "COMPLETED",
+          isPaused: false,
+          pausedAt: null,
           submittedAt: new Date(),
           remainingSeconds: 0,
           timeSpentSeconds: exam.durationMinutes * 60,
@@ -107,10 +160,17 @@ export async function POST(request: Request) {
       ? body.preferredLang
       : setting?.defaultLanguage || "en";
 
+  const candidateDisplayName =
+    session.role === "CADET" && session.userId === "cadet-primary"
+      ? setting?.cadetName || session.displayName
+      : session.displayName;
+
   const attempt = await prisma.testAttempt.create({
     data: {
       examId: exam.id,
-      candidateName: setting?.cadetName || "Cadet",
+      userId: session.userId,
+      accountRole: session.role,
+      candidateName: candidateDisplayName,
       status: "IN_PROGRESS",
       preferredLang,
       startedAt: now,

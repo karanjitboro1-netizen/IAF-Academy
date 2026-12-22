@@ -17,8 +17,13 @@ export default async function PortalLayout({
     where: { id: "default" },
   });
 
+  const displayName =
+    session.role === "CADET" && session.userId === "cadet-primary"
+      ? setting?.cadetName || session.displayName
+      : session.displayName;
+
   return (
-    <AppShell role={session.role} cadetName={setting?.cadetName || "Cadet"}>
+    <AppShell role={session.role} cadetName={displayName}>
       {children}
     </AppShell>
   );

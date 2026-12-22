@@ -8,35 +8,220 @@ datasource db {
 }
 
 model SiteSetting {
-  id              String   @id @default("default")
-  academyName     String   @default("IAF – Indian Air Force Academy")
-  cadetName       String   @default("Cadet")
-  targetGoal      String   @default("Foundation (Class 6–9) → Indian Air Force")
-  defaultLanguage String   @default("en")
-  updatedAt       DateTime @updatedAt
+  id               String    @id @default("default")
+  academyName      String    @default("IAF – Indian Air Force Academy")
+  cadetName        String    @default("Cadet")
+  targetGoal       String    @default("Foundation (Class 6–9) → Indian Air Force")
+  defaultLanguage  String    @default("en")
+  welcomeMessageEn String    @default("Stay consistent with your daily MCQ drills and Sunday Full-Length Mocks to build your foundation for the Indian Air Force.")
+  welcomeMessageHi String    @default("भारतीय वायु सेना की मजबूत नींव बनाने के लिए रोज़ाना अभ्यास सेट और रविवार पूर्ण-लंबाई मॉक टेस्ट हल करें।")
+  catalogVersion   Int       @default(1)
+  lastPublishedAt  DateTime?
+  updatedAt        DateTime  @updatedAt
 }
 
 model Question {
-  id            String         @id @default(cuid())
-  subject       String         // MATH | SCIENCE | ENGLISH | REASONING | GK | IAF_DEFENCE
-  topic         String
-  difficulty    String         @default("LEVEL_1") // LEVEL_1 | LEVEL_2 | LEVEL_3
-  examTrack     String         @default("FOUNDATION_6_9") // FOUNDATION_6_9 | NDA | IAF_AGNIVEER | AFCAT
-  questionEn    String
-  questionHi    String
-  optionsEn     String         // JSON array of 4 strings
-  optionsHi     String         // JSON array of 4 strings
-  correctOption Int            // 0, 1, 2, or 3
-  explanationEn String
-  explanationHi String
-  isActive      Boolean        @default(true)
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-  examQuestions ExamQuestion[]
-  answers       AttemptAnswer[]
+  id               String          @id @default(cuid())
+  subject          String // MATH | SCIENCE | ENGLISH | REASONING | GK | IAF_DEFENCE
+  topic            String
+  difficulty       String          @default("LEVEL_1") // LEVEL_1 | LEVEL_2 | LEVEL_3
+  examTrack        String          @default("FOUNDATION_6_9") // FOUNDATION_6_9 | NDA | IAF_AGNIVEER | AFCAT
+  questionEn       String
+  questionHi       String
+  optionsEn        String // JSON array of 4 strings
+  optionsHi        String // JSON array of 4 strings
+  correctOption    Int // 0, 1, 2, or 3
+  explanationEn    String
+  explanationHi    String
+  explanationImage String? // Optional HTTPS URL, /images/* path, or safe base64 image data URI
+  isActive         Boolean         @default(true)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  examQuestions    ExamQuestion[]
+  answers          AttemptAnswer[]
 
   @@index([subject, difficulty])
   @@index([examTrack])
+}
+
+model IafKnowledgeItem {
+  id       String @id @default(cuid())
+  category String
+  nameEn   String
+  nameHi   String
+  roleEn   String
+  roleHi   String
+  origin   String @default("")
+  factEn   String @default("")
+  factHi   String @default("")
+
+  // A. Basic Information
+  officialNameEn     String @default("")
+  officialNameHi     String @default("")
+  manufacturerEn     String @default("")
+  manufacturerHi     String @default("")
+  firstFlight        String @default("")
+  iafInduction       String @default("")
+  aircraftGeneration String @default("")
+  natoReportingName  String @default("")
+
+  // B. Technical Specifications
+  length               String @default("")
+  wingspan             String @default("")
+  height               String @default("")
+  emptyWeight          String @default("")
+  maximumTakeoffWeight String @default("")
+  crewCapacity         String @default("")
+
+  // C. Engine & Performance
+  engineName         String @default("")
+  engineManufacturer String @default("")
+  numberOfEngines    String @default("")
+  maximumSpeed       String @default("")
+  range              String @default("")
+  serviceCeiling     String @default("")
+
+  // D. Avionics & Technology
+  radarNameType         String @default("")
+  navigationSystem      String @default("")
+  cockpitTechnology     String @default("")
+  flightControlSystem   String @default("")
+  specialTechnologiesEn String @default("")
+  specialTechnologiesHi String @default("")
+
+  // E. History & Development
+  developmentHistoryEn   String @default("")
+  developmentHistoryHi   String @default("")
+  firstFlightDetailsEn   String @default("")
+  firstFlightDetailsHi   String @default("")
+  developmentCountry     String @default("")
+  indianServiceHistoryEn String @default("")
+  indianServiceHistoryHi String @default("")
+  manufacturingInIndiaEn String @default("")
+  manufacturingInIndiaHi String @default("")
+
+  // F. Indian Air Force Information
+  iafRoleEn              String @default("")
+  iafRoleHi              String @default("")
+  iafIntroductionYear    String @default("")
+  indianManufacturerEn   String @default("")
+  indianManufacturerHi   String @default("")
+  indigenousComponentsEn String @default("")
+  indigenousComponentsHi String @default("")
+  importantFactsEn       String @default("")
+  importantFactsHi       String @default("")
+
+  // G. General educational overview
+  armamentOverviewEn String @default("")
+  armamentOverviewHi String @default("")
+
+  imageUrl  String?
+  photos    IafKnowledgeImage[]
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+
+  @@index([category])
+}
+
+model IafKnowledgeImage {
+  id        String           @id @default(cuid())
+  itemId    String
+  imageUrl  String
+  sortOrder Int              @default(0)
+  createdAt DateTime         @default(now())
+  item      IafKnowledgeItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId, sortOrder])
+}
+
+model IafOverviewItem {
+  id           String   @id @default(cuid())
+  key          String   @unique
+  titleEn      String
+  titleHi      String
+  contentEn    String
+  contentHi    String
+  sanskritText String   @default("")
+  sortOrder    Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([sortOrder, isActive])
+}
+
+model IafCommand {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  nameEn    String
+  nameHi    String
+  hqEn      String
+  hqHi      String
+  typeEn    String
+  typeHi    String
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([sortOrder, isActive])
+}
+
+model IafRank {
+  id           String   @id @default(cuid())
+  key          String   @unique
+  rankEn       String
+  rankHi       String
+  category     String
+  equivalentEn String
+  sortOrder    Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([sortOrder, isActive])
+}
+
+model IafOperation {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  category  String   @default("AIR_FORCE")
+  year      String
+  titleEn   String
+  titleHi   String
+  descEn    String
+  descHi    String
+
+  operationCategory String @default("GENERAL")
+
+  backgroundEn   String @default("")
+  backgroundHi   String @default("")
+  objectiveEn    String @default("")
+  objectiveHi    String @default("")
+  roleEn         String @default("")
+  roleHi         String @default("")
+  significanceEn String @default("")
+  significanceHi String @default("")
+
+  factsJson             String @default("[]")
+  datesJson             String @default("[]")
+  heroesJson            String @default("[]")
+  relatedOperationsJson String @default("[]")
+
+  coverImageUrl String?
+  galleryJson   String @default("[]")
+  sourcesJson   String @default("[]")
+
+  status     String  @default("DRAFT")
+  isFeatured Boolean @default(false)
+  sortOrder  Int     @default(0)
+  isActive   Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([sortOrder, isActive])
+  @@index([status, isFeatured])
 }
 
 model Exam {
@@ -45,14 +230,14 @@ model Exam {
   titleHi         String
   descriptionEn   String         @default("")
   descriptionHi   String         @default("")
-  type            String         // DAILY | SUNDAY_MOCK | SUBJECT
-  subjectFilter   String?        // Null for multi-subject mocks; subject code for subject-wise/daily
+  type            String // DAILY | SUNDAY_MOCK | SUBJECT
+  subjectFilter   String? // Null for multi-subject mocks; subject code for subject-wise/daily
   examTrack       String         @default("FOUNDATION_6_9") // FOUNDATION_6_9 | NDA | IAF_AGNIVEER | AFCAT
   difficulty      String         @default("LEVEL_1") // LEVEL_1 | LEVEL_2 | LEVEL_3 | PROGRESSIVE
   durationMinutes Int
   marksPerCorrect Float          @default(1)
   negativeMarks   Float          @default(0)
-  scheduledDate   String?        // YYYY-MM-DD (used for Daily / Sunday Mock schedule)
+  scheduledDate   String? // YYYY-MM-DD (used for Daily / Sunday Mock schedule)
   isPublished     Boolean        @default(true)
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
@@ -77,37 +262,60 @@ model ExamQuestion {
 }
 
 model TestAttempt {
-  id                   String          @id @default(cuid())
+  id                   String              @id @default(cuid())
   examId               String
-  candidateName        String          @default("Cadet")
-  status               String          @default("IN_PROGRESS") // IN_PROGRESS | COMPLETED
-  preferredLang        String          @default("en") // en | hi | both
-  startedAt            DateTime        @default(now())
+  userId               String              @default("cadet-primary")
+  accountRole          String              @default("CADET") // OWNER | CADET | MENTOR
+  candidateName        String              @default("Cadet")
+  status               String              @default("IN_PROGRESS") // IN_PROGRESS | COMPLETED
+  preferredLang        String              @default("en") // en | hi | both
+  startedAt            DateTime            @default(now())
   submittedAt          DateTime?
   expiresAt            DateTime
-  timeSpentSeconds     Int             @default(0)
-  remainingSeconds     Int             @default(0)
-  currentQuestionIndex Int             @default(0)
-  totalQuestions       Int             @default(0)
-  correctCount         Int             @default(0)
-  incorrectCount       Int             @default(0)
-  unattemptedCount     Int             @default(0)
-  score                Float           @default(0)
-  maxScore             Float           @default(0)
-  percentage           Float           @default(0)
-  sectionBreakdown     String?         // JSON array of per-subject/section scores
-  exam                 Exam            @relation(fields: [examId], references: [id], onDelete: Cascade)
+  isPaused             Boolean             @default(false)
+  pausedAt             DateTime?
+  pauseCount           Int                 @default(0)
+  timeSpentSeconds     Int                 @default(0)
+  remainingSeconds     Int                 @default(0)
+  currentQuestionIndex Int                 @default(0)
+  totalQuestions       Int                 @default(0)
+  correctCount         Int                 @default(0)
+  incorrectCount       Int                 @default(0)
+  unattemptedCount     Int                 @default(0)
+  score                Float               @default(0)
+  maxScore             Float               @default(0)
+  percentage           Float               @default(0)
+  sectionBreakdown     String? // JSON array of per-subject/section scores
+  exam                 Exam                @relation(fields: [examId], references: [id], onDelete: Cascade)
   answers              AttemptAnswer[]
+  pauseEvents          AttemptPauseEvent[]
 
   @@index([examId, status])
+  @@index([userId, status])
+  @@index([accountRole, status])
   @@index([startedAt])
+}
+
+model AttemptPauseEvent {
+  id               String      @id @default(cuid())
+  attemptId        String
+  userId           String
+  accountRole      String
+  action           String // PAUSE | RESUME
+  questionIndex    Int         @default(0)
+  remainingSeconds Int         @default(0)
+  createdAt        DateTime    @default(now())
+  attempt          TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@index([attemptId, createdAt])
+  @@index([userId, createdAt])
 }
 
 model AttemptAnswer {
   id               String      @id @default(cuid())
   attemptId        String
   questionId       String
-  selectedOption   Int?        // 0..3 or null
+  selectedOption   Int? // 0..3 or null
   status           String      @default("NOT_VISITED") // NOT_VISITED | NOT_ANSWERED | ANSWERED | MARKED_REVIEW | ANSWERED_MARKED
   isCorrect        Boolean?
   timeSpentSeconds Int         @default(0)
@@ -116,4 +324,89 @@ model AttemptAnswer {
 
   @@unique([attemptId, questionId])
   @@index([attemptId])
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  username  String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([username])
+}
+
+model UserAccount {
+  id               String            @id @default(cuid())
+  username         String            @unique
+  role             String // OWNER | CADET | MENTOR
+  displayName      String
+  passwordHash     String?
+  isActive         Boolean           @default(true)
+  isProtected      Boolean           @default(false)
+  lastLoginAt      DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  mentorPermission MentorPermission?
+
+  @@index([role])
+}
+
+model MentorPermission {
+  id                  String      @id @default(cuid())
+  userId              String      @unique
+  canCreateExams      Boolean     @default(true)
+  canEditExams        Boolean     @default(true)
+  canDeleteExams      Boolean     @default(false)
+  canPublishExams     Boolean     @default(true)
+  canManageQuestions  Boolean     @default(true)
+  canViewCadetResults Boolean     @default(false)
+  canViewAnalytics    Boolean     @default(false)
+  canTakeExams        Boolean     @default(true)
+  updatedAt           DateTime    @updatedAt
+  user                UserAccount @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SecuritySetting {
+  id                            String   @id @default("default")
+  enforceContentProtection      Boolean  @default(true)
+  allowPauseResume              Boolean  @default(true)
+  maxLoginAttemptsPerMinute     Int      @default(12)
+  sessionMaxAgeHours            Int      @default(336)
+  allowMentorExamCreation       Boolean  @default(true)
+  requireOwnerApprovalToPublish Boolean  @default(false)
+  updatedAt                     DateTime @updatedAt
+}
+
+model ExamPublicationRequest {
+  id              String    @id @default(cuid())
+  packageId       String    @unique
+  sourceExamId    String
+  sourceOrigin    String    @default("localhost")
+  submittedBy     String
+  submittedRole   String
+  titleEn         String
+  titleHi         String
+  examType        String
+  examTrack       String
+  difficulty      String
+  durationMinutes Int
+  questionCount   Int
+  checksum        String
+  payloadJson     String
+  status          String    @default("PENDING") // PENDING | APPROVED | PUBLISHING | PUBLISHED | FAILED | REJECTED
+  publishedExamId String?
+  approvedBy      String?
+  approvedAt      DateTime?
+  publishedAt     DateTime?
+  notifiedCount   Int       @default(0)
+  errorMessage    String?
+  retryCount      Int       @default(0)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([sourceExamId])
 }

@@ -139,8 +139,8 @@ export const EXAM_TRACKS: Record<
   { labelEn: string; labelHi: string; defaultMarks: number; defaultNeg: number }
 > = {
   FOUNDATION_6_9: {
-    labelEn: "Foundation (Class 6–9)",
-    labelHi: "फाउंडेशन (कक्षा 6–9)",
+    labelEn: "Foundation (Class 6–12)",
+    labelHi: "फाउंडेशन (कक्षा 6–12)",
     defaultMarks: 1,
     defaultNeg: 0,
   },

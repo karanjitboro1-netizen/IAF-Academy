@@ -1,19 +1,7 @@
-import type { Metadata, Viewport } from "next";
-import { Inter, Noto_Sans_Devanagari } from "next/font/google";
+﻿import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { LanguageProvider } from "@/components/LanguageProvider";
 import { PwaProvider } from "@/components/pwa/PwaProvider";
-
-const inter = Inter({
-  variable: "--font-inter",
-  subsets: ["latin"],
-});
-
-const devanagari = Noto_Sans_Devanagari({
-  variable: "--font-devanagari",
-  subsets: ["devanagari"],
-  weight: ["400", "500", "600", "700"],
-});
 
 export const viewport: Viewport = {
   themeColor: "#0B2545",
@@ -57,9 +45,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body
-        className={`${inter.variable} ${devanagari.variable} antialiased min-h-screen bg-slate-50 text-slate-900`}
-      >
+      <body className="antialiased min-h-screen bg-slate-50 text-slate-900">
         <PwaProvider>
           <LanguageProvider>{children}</LanguageProvider>
         </PwaProvider>

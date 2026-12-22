@@ -1,7 +1,14 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { getServerSession } from "@/lib/auth";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
+  const session = await getServerSession();
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const { searchParams } = new URL(request.url);
   const type = searchParams.get("type");
   const subject = searchParams.get("subject");
@@ -20,6 +27,7 @@ export async function GET(request: Request) {
         orderBy: { orderIndex: "asc" },
       },
       attempts: {
+        where: { userId: session.userId },
         orderBy: { startedAt: "desc" },
         select: {
           id: true,
@@ -32,15 +40,21 @@ export async function GET(request: Request) {
         },
       },
     },
-    orderBy: [{ type: "asc" }, { scheduledDate: "desc" }, { createdAt: "asc" }],
+    orderBy: [{ type: "asc" }, { scheduledDate: "desc" }, { createdAt: "desc" }],
   });
 
   const payload = exams.map((exam) => {
     const sections = Array.from(
       new Set(exam.questions.map((q) => q.sectionName))
     );
-    const inProgress = exam.attempts.find((a) => a.status === "IN_PROGRESS");
-    const completed = exam.attempts.filter((a) => a.status === "COMPLETED");
+    const latestAttempt = exam.attempts[0];
+
+const inProgress =
+  latestAttempt?.status === "IN_PROGRESS" ? latestAttempt : null;
+
+const completed = exam.attempts.filter(
+  (a) => a.status === "COMPLETED"
+);
     const bestAttempt =
       completed.length > 0
         ? completed.reduce((best, cur) =>
@@ -71,5 +85,12 @@ export async function GET(request: Request) {
     };
   });
 
-  return NextResponse.json({ exams: payload });
+  return NextResponse.json(
+    { exams: payload },
+    {
+      headers: {
+        "Cache-Control": "no-store, no-cache, must-revalidate, private",
+      },
+    }
+  );
 }

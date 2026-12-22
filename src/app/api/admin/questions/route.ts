@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "@/lib/auth";
+import { requireAdminOrMentorPermission } from "@/lib/rbac";
 import { prisma } from "@/lib/db";
 import { safeParseOptions } from "@/lib/constants";
+import { validateExplanationImage } from "@/lib/exam-validation";
 
 interface QuestionInput {
   subject: string;
@@ -15,6 +16,7 @@ interface QuestionInput {
   correctOption: number;
   explanationEn?: string;
   explanationHi?: string;
+  explanationImage?: string | null;
 }
 
 function validateQuestion(q: QuestionInput): string | null {
@@ -31,14 +33,12 @@ function validateQuestion(q: QuestionInput): string | null {
   ) {
     return "correctOption must be 0, 1, 2, or 3.";
   }
-  return null;
+  return validateExplanationImage(q.explanationImage);
 }
 
 export async function GET(request: Request) {
-  const session = await getServerSession();
-  if (!session || session.role !== "MENTOR") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminOrMentorPermission("canManageQuestions");
+  if (auth.error) return auth.error;
 
   const { searchParams } = new URL(request.url);
   const subject = searchParams.get("subject");
@@ -72,10 +72,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const session = await getServerSession();
-  if (!session || session.role !== "MENTOR") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminOrMentorPermission("canManageQuestions");
+  if (auth.error) return auth.error;
 
   let body: { question?: QuestionInput; questions?: QuestionInput[] };
   try {
@@ -127,6 +125,7 @@ export async function POST(request: Request) {
           correctOption: q.correctOption,
           explanationEn: (q.explanationEn || "").trim(),
           explanationHi: (q.explanationHi || q.explanationEn || "").trim(),
+          explanationImage: q.explanationImage?.trim() || null,
         },
       })
     )

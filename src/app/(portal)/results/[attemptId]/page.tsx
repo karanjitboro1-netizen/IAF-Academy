@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { getServerSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { safeParseOptions } from "@/lib/constants";
 import type { SectionSummary } from "@/lib/evaluator";
@@ -11,6 +12,11 @@ export default async function ResultsPage({
 }: {
   params: Promise<{ attemptId: string }>;
 }) {
+  const session = await getServerSession();
+  if (!session) {
+    redirect("/login");
+  }
+
   const { attemptId } = await params;
 
   const attempt = await prisma.testAttempt.findUnique({
@@ -29,6 +35,10 @@ export default async function ResultsPage({
   });
 
   if (!attempt) {
+    redirect("/tests");
+  }
+
+  if (attempt.userId !== session.userId && session.role !== "OWNER") {
     redirect("/tests");
   }
 
@@ -64,6 +74,7 @@ export default async function ResultsPage({
       isCorrect: ans?.isCorrect ?? null,
       explanationEn: eq.question.explanationEn,
       explanationHi: eq.question.explanationHi,
+      explanationImage: eq.question.explanationImage,
       timeSpentSeconds: ans?.timeSpentSeconds ?? 0,
     };
   });

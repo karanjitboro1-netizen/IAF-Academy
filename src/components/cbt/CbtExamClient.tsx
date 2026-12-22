@@ -11,6 +11,7 @@ import {
   Clock,
   HelpCircle,
   LayoutGrid,
+  PauseCircle,
   Send,
   X,
 } from "lucide-react";
@@ -40,6 +41,7 @@ export interface CbtQuestion {
 }
 
 export interface CbtInitialData {
+  allowPauseResume?: boolean;
   attempt: {
     id: string;
     examId: string;
@@ -104,6 +106,7 @@ export function CbtExamClient({ initialData }: { initialData: CbtInitialData }) 
   const [instructionsOpen, setInstructionsOpen] = useState(false);
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [pausing, setPausing] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [syncState, setSyncState] = useState<"saved" | "saving" | "error">("saved");
 
@@ -355,6 +358,36 @@ export function CbtExamClient({ initialData }: { initialData: CbtInitialData }) 
     persistUpdate({ preferredLang: nextLang });
   }
 
+  async function handlePauseAndExit() {
+    if (pausing || submittingRef.current) return;
+    setPausing(true);
+    try {
+      const res = await fetch(`/api/attempts/${initialData.attempt.id}/pause`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentQuestionIndex: currentIdx,
+          remainingSeconds: secondsLeft,
+          preferredLang: lang,
+          answers: questionsRef.current.map((q) => ({
+            questionId: q.questionId,
+            selectedOption: q.selectedOption,
+            status: q.answerStatus,
+            timeSpentSeconds: q.timeSpentSeconds,
+          })),
+        }),
+      });
+      if (res.ok) {
+        router.push("/tests");
+        router.refresh();
+        return;
+      }
+      setPausing(false);
+    } catch {
+      setPausing(false);
+    }
+  }
+
   const subjMeta = SUBJECTS[currentQ.subject as SubjectCode];
   const diffMeta = DIFFICULTIES[currentQ.difficulty as DifficultyCode];
   const timerUrgent = secondsLeft <= 60;
@@ -436,6 +469,27 @@ export function CbtExamClient({ initialData }: { initialData: CbtInitialData }) 
                 {currentIdx + 1}/{questions.length}
               </span>
             </button>
+
+            {initialData.allowPauseResume !== false && (
+              <button
+                type="button"
+                disabled={pausing}
+                onClick={handlePauseAndExit}
+                title={lang === "hi" ? "परीक्षा रोकें और बाहर जाएँ" : "Pause & Resume Later"}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/90 hover:bg-amber-400 text-slate-950 text-xs font-semibold disabled:opacity-60"
+              >
+                <PauseCircle className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">
+                  {pausing
+                    ? lang === "hi"
+                      ? "रोक रहा है..."
+                      : "Pausing..."
+                    : lang === "hi"
+                    ? "रोकें"
+                    : "Pause"}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"

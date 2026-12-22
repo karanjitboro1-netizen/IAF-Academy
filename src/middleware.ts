@@ -38,11 +38,33 @@ export async function middleware(request: NextRequest) {
   }
 
   if (
-    (pathname.startsWith("/admin") || pathname.startsWith("/api/admin")) &&
-    session.role !== "MENTOR"
+    (pathname.startsWith("/owner") || pathname.startsWith("/api/owner")) &&
+    session.role !== "OWNER"
   ) {
     if (pathname.startsWith("/api/")) {
-      return NextResponse.json({ error: "Forbidden: Mentor access only" }, { status: 403 });
+      return NextResponse.json(
+        { error: "Forbidden: Owner access only" },
+        { status: 403 }
+      );
+    }
+    const redirectUrl = request.nextUrl.clone();
+    redirectUrl.pathname = session.role === "MENTOR" ? "/mentor" : "/dashboard";
+    redirectUrl.search = "";
+    return NextResponse.redirect(redirectUrl);
+  }
+
+  if (
+    (pathname.startsWith("/admin") ||
+      pathname.startsWith("/api/admin") ||
+      pathname.startsWith("/mentor")) &&
+    session.role !== "MENTOR" &&
+    session.role !== "OWNER"
+  ) {
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json(
+        { error: "Forbidden: Mentor or Owner access only" },
+        { status: 403 }
+      );
     }
     const dashUrl = request.nextUrl.clone();
     dashUrl.pathname = "/dashboard";

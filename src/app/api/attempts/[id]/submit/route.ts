@@ -1,11 +1,16 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { evaluateAttempt } from "@/lib/evaluator";
+import { requireAuthenticated } from "@/lib/rbac";
 
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAuthenticated();
+  if (auth.error) return auth.error;
+  const { session } = auth;
+
   const { id } = await context.params;
   let body: {
     answers?: Array<{
@@ -39,6 +44,13 @@ export async function POST(
 
   if (!attempt) {
     return NextResponse.json({ error: "Attempt not found" }, { status: 404 });
+  }
+
+  if (attempt.userId !== session.userId) {
+    return NextResponse.json(
+      { error: "Forbidden: Cannot submit another user's attempt" },
+      { status: 403 }
+    );
   }
 
   if (attempt.status === "COMPLETED") {
@@ -114,6 +126,8 @@ export async function POST(
       where: { id },
       data: {
         status: "COMPLETED",
+        isPaused: false,
+        pausedAt: null,
         submittedAt: new Date(),
         timeSpentSeconds: elapsedSeconds,
         remainingSeconds: Math.max(0, totalAllowedSec - elapsedSeconds),

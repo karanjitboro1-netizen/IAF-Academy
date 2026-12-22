@@ -1,0 +1,55 @@
+node_modules
+.next
+out
+build
+coverage
+.env*
+!.env.example
+prisma/*.db
+prisma/*.db-*
+backups
+.vercel
+*.tsbuildinfo
+next-env.d.ts
+IAF-Prep-Clean.zip
+*.patch
+*.backup
+check-attempts.cjs
+src/**/*.backup.tsx
+src/**/*.backup.ts
+public/sw.js.backup
+
+# Local project copies and recovery folders
+iaf-prep-new/
+IAF-Prep-*-Backup-*/
+iaf-prep-security-backups/
+
+# Backup and recovery files
+*.backup
+*.backup-*
+*.bak
+*.patch
+*.zip
+*.before-*
+*.git-backup.*
+*.git-recovery.*
+
+# Local environment backups
+.env*.backup
+.env*.login-backup
+
+# Local databases and exports
+*.db
+*.db-*
+
+# Additional backup filename patterns
+*-backup*
+*.backup.*
+*before-*
+
+# Keep the safe environment template
+!.env.example
+
+# Local credentials and migration utilities
+Password.txt
+/scripts/migrate-explanation-images-to-blob.mjs

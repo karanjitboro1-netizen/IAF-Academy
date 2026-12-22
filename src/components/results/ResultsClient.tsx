@@ -32,6 +32,7 @@ export interface ResultQuestionItem {
   isCorrect: boolean | null;
   explanationEn: string;
   explanationHi: string;
+  explanationImage?: string | null;
   timeSpentSeconds: number;
 }
 
@@ -438,12 +439,24 @@ export function ResultsClient({ attempt, exam, questions }: ResultsProps) {
                   })}
                 </div>
 
-                {(q.explanationEn || q.explanationHi) && (
-                  <div className="p-3.5 rounded-lg bg-sky-50 border border-sky-200 text-xs sm:text-sm text-slate-800 space-y-1">
+                {(q.explanationEn || q.explanationHi || q.explanationImage) && (
+                  <div className="p-3.5 rounded-lg bg-sky-50 border border-sky-200 text-xs sm:text-sm text-slate-800 space-y-2">
                     <div className="font-bold text-sky-900">
                       {t("Explanation:", "व्याख्या:")}
                     </div>
-                    <p>{lang === "hi" ? q.explanationHi : q.explanationEn}</p>
+                    {(q.explanationEn || q.explanationHi) && (
+                      <p>{lang === "hi" ? q.explanationHi : q.explanationEn}</p>
+                    )}
+                    {q.explanationImage && (
+                      <div className="pt-1">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={q.explanationImage}
+                          alt={`Explanation diagram for Q${q.index + 1}`}
+                          className="max-h-72 w-auto rounded-lg border border-sky-200 bg-white object-contain"
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

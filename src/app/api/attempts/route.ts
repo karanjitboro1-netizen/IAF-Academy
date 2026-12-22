@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getServerSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { SUBJECT_LIST } from "@/lib/constants";
 
@@ -34,9 +35,39 @@ function calculateDailyStreak(dates: Date[]): number {
   return streak;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const session = await getServerSession();
+
+  if (!session) {
+    return NextResponse.json(
+      { error: "Authentication required" },
+      { status: 401 }
+    );
+  }
+
+  const { searchParams } = new URL(request.url);
+  const scope = searchParams.get("scope");
+  const filterRole = searchParams.get("role");
+  const filterUserId = searchParams.get("userId");
+
+  // Strict personal history isolation for Cadet & Mentor; only OWNER may query across users
+  let whereClause: Record<string, unknown> = {
+    status: "COMPLETED",
+    userId: session.userId,
+  };
+
+  if (session.role === "OWNER") {
+    if (filterUserId) {
+      whereClause = { status: "COMPLETED", userId: filterUserId };
+    } else if (filterRole && ["OWNER", "CADET", "MENTOR"].includes(filterRole)) {
+      whereClause = { status: "COMPLETED", accountRole: filterRole };
+    } else if (scope === "ALL") {
+      whereClause = { status: "COMPLETED" };
+    }
+  }
+
   const completedAttempts = await prisma.testAttempt.findMany({
-    where: { status: "COMPLETED" },
+    where: whereClause,
     include: {
       exam: {
         select: {
@@ -141,6 +172,9 @@ export async function GET() {
   const history = completedAttempts.map((a) => ({
     id: a.id,
     examId: a.examId,
+    userId: a.userId,
+    accountRole: a.accountRole,
+    candidateName: a.candidateName,
     titleEn: a.exam.titleEn,
     titleHi: a.exam.titleHi,
     type: a.exam.type,
@@ -148,6 +182,7 @@ export async function GET() {
     difficulty: a.exam.difficulty,
     submittedAt: a.submittedAt,
     timeSpentSeconds: a.timeSpentSeconds,
+    pauseCount: a.pauseCount,
     totalQuestions: a.totalQuestions,
     correctCount: a.correctCount,
     incorrectCount: a.incorrectCount,

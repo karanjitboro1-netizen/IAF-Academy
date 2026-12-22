@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Calendar, Clock, Filter, Play, RotateCcw } from "lucide-react";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -39,19 +39,63 @@ export interface CatalogExam {
 export function TestsCatalogClient({ exams }: { exams: CatalogExam[] }) {
   const router = useRouter();
   const { lang, t } = useLanguage();
+  const [examList, setExamList] = useState<CatalogExam[]>(exams);
   const [typeTab, setTypeTab] = useState<string>("ALL");
   const [subjectFilter, setSubjectFilter] = useState<string>("ALL");
   const [startingId, setStartingId] = useState<string | null>(null);
+  const [catalogBanner, setCatalogBanner] = useState(false);
+
+  useEffect(() => {
+    setExamList(exams);
+  }, [exams]);
+
+  useEffect(() => {
+    let active = true;
+
+    async function fetchLatestExams(showBanner: boolean) {
+      try {
+        const res = await fetch("/api/exams", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && Array.isArray(data.exams)) {
+          setExamList(data.exams);
+          if (showBanner) setCatalogBanner(true);
+        }
+      } catch {
+        // Keep current catalog safely on transient network interruption
+      }
+    }
+
+    const onUpdated = () => {
+      fetchLatestExams(true);
+      router.refresh();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        fetchLatestExams(false);
+      }
+    };
+
+    window.addEventListener("iaf:catalog-updated", onUpdated);
+    window.addEventListener("focus", onVisibility);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      active = false;
+      window.removeEventListener("iaf:catalog-updated", onUpdated);
+      window.removeEventListener("focus", onVisibility);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [router]);
 
   const filtered = useMemo(() => {
-    return exams.filter((e) => {
+    return examList.filter((e) => {
       if (typeTab !== "ALL" && e.type !== typeTab) return false;
       if (subjectFilter !== "ALL" && e.subjectFilter !== subjectFilter) {
         return false;
       }
       return true;
     });
-  }, [exams, typeTab, subjectFilter]);
+  }, [examList, typeTab, subjectFilter]);
 
   async function startExam(examId: string, forceNew = false) {
     setStartingId(examId);
@@ -65,6 +109,7 @@ export function TestsCatalogClient({ exams }: { exams: CatalogExam[] }) {
       if (res.ok && data.attemptId) {
         router.push(`/exam/${data.attemptId}`);
       } else {
+        alert(data.error || t("Could not start examination.", "परीक्षा शुरू नहीं हो सकी।"));
         setStartingId(null);
       }
     } catch {
@@ -87,6 +132,23 @@ export function TestsCatalogClient({ exams }: { exams: CatalogExam[] }) {
 
   return (
     <div className="space-y-6">
+      {catalogBanner && (
+        <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs sm:text-sm font-medium flex items-center justify-between gap-2">
+          <span>
+            {t(
+              "New examination published! Catalog refreshed automatically.",
+              "नई परीक्षा प्रकाशित हुई! सूची स्वचालित रूप से अपडेट हो गई है।"
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={() => setCatalogBanner(false)}
+            className="text-xs font-semibold text-sky-700 underline"
+          >
+            {t("Dismiss", "बंद करें")}
+          </button>
+        </div>
+      )}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">

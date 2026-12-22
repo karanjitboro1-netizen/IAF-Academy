@@ -5,14 +5,17 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Award,
+  Bell,
   BookOpen,
   ClipboardList,
   Compass,
+  Crown,
   Download,
   History,
   LayoutDashboard,
   LogOut,
   Menu,
+  RefreshCw,
   ShieldCheck,
   WifiOff,
   X,
@@ -21,7 +24,7 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { usePwa } from "@/components/pwa/PwaProvider";
 
 interface AppShellProps {
-  role: "CADET" | "MENTOR";
+  role: "OWNER" | "CADET" | "MENTOR";
   cadetName: string;
   children: React.ReactNode;
 }
@@ -30,17 +33,48 @@ export function AppShell({ role, cadetName, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { lang, setLang, t } = useLanguage();
-  const { isOnline, canInstall, isStandalone, triggerInstall } = usePwa();
+  const {
+    isOnline,
+    checkingConnection,
+    canInstall,
+    isStandalone,
+    pushSupported,
+    pushEnabled,
+    triggerInstall,
+    retryConnection,
+    enablePushAlerts,
+  } = usePwa();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [installHelpOpen, setInstallHelpOpen] = useState(false);
 
   const navItems = [
-    {
-      href: "/dashboard",
-      labelEn: "Dashboard",
-      labelHi: "डैशबोर्ड",
-      icon: LayoutDashboard,
-    },
+    ...(role === "OWNER"
+      ? [
+          {
+            href: "/owner",
+            labelEn: "Owner Console",
+            labelHi: "ओनर कंसोल",
+            icon: Crown,
+          },
+        ]
+      : []),
+    ...(role === "MENTOR"
+      ? [
+          {
+            href: "/mentor",
+            labelEn: "Mentor Home",
+            labelHi: "मेंटोर होम",
+            icon: LayoutDashboard,
+          },
+        ]
+      : [
+          {
+            href: "/dashboard",
+            labelEn: "Dashboard",
+            labelHi: "डैशबोर्ड",
+            icon: LayoutDashboard,
+          },
+        ]),
     {
       href: "/tests",
       labelEn: "Examinations",
@@ -59,12 +93,12 @@ export function AppShell({ role, cadetName, children }: AppShellProps) {
       labelHi: "वायु सेना ज्ञान केंद्र",
       icon: Compass,
     },
-    ...(role === "MENTOR"
+    ...(role === "MENTOR" || role === "OWNER"
       ? [
           {
             href: "/admin",
-            labelEn: "Mentor Panel",
-            labelHi: "मेंटोर पैनल",
+            labelEn: role === "OWNER" ? "Question & Exam Studio" : "Mentor Studio",
+            labelHi: role === "OWNER" ? "प्रश्न और परीक्षा स्टूडियो" : "मेंटोर स्टूडियो",
             icon: ShieldCheck,
           },
         ]
@@ -90,7 +124,16 @@ export function AppShell({ role, cadetName, children }: AppShellProps) {
       <header className="sticky top-0 z-40 bg-[#0B2545] text-white border-b border-sky-900/60 shadow-sm">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           {/* Brand */}
-          <Link href="/dashboard" className="flex items-center gap-3 min-w-0">
+          <Link
+            href={
+              role === "OWNER"
+                ? "/owner"
+                : role === "MENTOR"
+                ? "/mentor"
+                : "/dashboard"
+            }
+            className="flex items-center gap-3 min-w-0"
+          >
             <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-sky-400 to-blue-700 flex items-center justify-center border border-sky-300/40 shrink-0 shadow">
               <Award className="w-5 h-5 text-white" />
             </div>
@@ -135,6 +178,18 @@ export function AppShell({ role, cadetName, children }: AppShellProps) {
                 <WifiOff className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">{t("Offline", "ऑफ़लाइन")}</span>
               </span>
+            )}
+
+            {pushSupported && !pushEnabled && (
+              <button
+                type="button"
+                onClick={() => enablePushAlerts()}
+                title={t("Enable Exam Alerts", "परीक्षा अलर्ट चालू करें")}
+                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white/10 hover:bg-sky-600/80 text-sky-100 transition"
+              >
+                <Bell className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">{t("Alerts", "अलर्ट")}</span>
+              </button>
             )}
 
             {!isStandalone && (
@@ -182,7 +237,10 @@ export function AppShell({ role, cadetName, children }: AppShellProps) {
             <div className="hidden sm:flex items-center gap-2 bg-white/10 px-3 py-1.5 rounded-lg text-xs">
               <BookOpen className="w-3.5 h-3.5 text-sky-300" />
               <span className="font-medium">
-                {role === "MENTOR" ? "Mentor" : cadetName}
+                {cadetName}
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-sky-500/30 text-[10px] font-bold uppercase tracking-wide text-sky-100">
+                {role}
               </span>
             </div>
 
@@ -232,6 +290,18 @@ export function AppShell({ role, cadetName, children }: AppShellProps) {
                 </Link>
               );
             })}
+            {pushSupported && !pushEnabled && (
+              <button
+                type="button"
+                onClick={() => enablePushAlerts()}
+                title={t("Enable Exam Alerts", "परीक्षा अलर्ट चालू करें")}
+                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white/10 hover:bg-sky-600/80 text-sky-100 transition"
+              >
+                <Bell className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">{t("Alerts", "अलर्ट")}</span>
+              </button>
+            )}
+
             {!isStandalone && (
               <button
                 type="button"
@@ -258,11 +328,26 @@ export function AppShell({ role, cadetName, children }: AppShellProps) {
       </header>
 
       {!isOnline && (
-        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-center text-xs font-medium text-amber-900">
-          {t(
-            "Internet connection lost. Online examination mode requires an active connection.",
-            "इंटरनेट कनेक्शन उपलब्ध नहीं है। ऑनलाइन परीक्षा के लिए इंटरनेट आवश्यक है।"
-          )}
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-center text-xs font-medium text-amber-900 flex flex-wrap items-center justify-center gap-3">
+          <span>
+            {t(
+              "Connection unavailable. Online examination mode requires an active server connection.",
+              "कनेक्शन उपलब्ध नहीं है। ऑनलाइन परीक्षा के लिए सर्वर कनेक्शन आवश्यक है।"
+            )}
+          </span>
+          <button
+            type="button"
+            disabled={checkingConnection}
+            onClick={() => retryConnection()}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3 h-3 ${checkingConnection ? "animate-spin" : ""}`} />
+            <span>
+              {checkingConnection
+                ? t("Checking...", "जाँच हो रही है...")
+                : t("Retry Connection", "पुनः प्रयास करें")}
+            </span>
+          </button>
         </div>
       )}
 

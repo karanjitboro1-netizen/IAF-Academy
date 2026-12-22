@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { safeParseOptions } from "@/lib/constants";
 import { evaluateAttempt } from "@/lib/evaluator";
+import { requireAuthenticated } from "@/lib/rbac";
 
 async function finalizeAttempt(attemptId: string) {
   const attempt = await prisma.testAttempt.findUnique({
@@ -50,6 +51,8 @@ async function finalizeAttempt(attemptId: string) {
       where: { id: attemptId },
       data: {
         status: "COMPLETED",
+        isPaused: false,
+        pausedAt: null,
         submittedAt: new Date(),
         remainingSeconds: Math.max(
           0,
@@ -88,6 +91,10 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAuthenticated();
+  if (auth.error) return auth.error;
+  const { session } = auth;
+
   const { id } = await context.params;
   let attempt = await prisma.testAttempt.findUnique({
     where: { id },
@@ -108,9 +115,63 @@ export async function GET(
     return NextResponse.json({ error: "Attempt not found" }, { status: 404 });
   }
 
-  // Auto-submit if time expired while in progress
+  if (attempt.userId !== session.userId && session.role !== "OWNER") {
+    return NextResponse.json(
+      { error: "Forbidden: You cannot view another user's attempt" },
+      { status: 403 }
+    );
+  }
+
+  // Resume paused attempt when reopened by its owner
   if (
     attempt.status === "IN_PROGRESS" &&
+    attempt.isPaused &&
+    attempt.userId === session.userId
+  ) {
+    const resumeSec = Math.max(1, attempt.remainingSeconds || attempt.exam.durationMinutes * 60);
+    await prisma.$transaction([
+      prisma.testAttempt.update({
+        where: { id: attempt.id },
+        data: {
+          isPaused: false,
+          pausedAt: null,
+          expiresAt: new Date(Date.now() + resumeSec * 1000),
+        },
+      }),
+      prisma.attemptPauseEvent.create({
+        data: {
+          attemptId: attempt.id,
+          userId: session.userId,
+          accountRole: session.role,
+          action: "RESUME",
+          questionIndex: attempt.currentQuestionIndex,
+          remainingSeconds: resumeSec,
+        },
+      }),
+    ]);
+    attempt = await prisma.testAttempt.findUnique({
+      where: { id },
+      include: {
+        exam: {
+          include: {
+            questions: {
+              include: { question: true },
+              orderBy: { orderIndex: "asc" },
+            },
+          },
+        },
+        answers: true,
+      },
+    });
+    if (!attempt) {
+      return NextResponse.json({ error: "Attempt not found" }, { status: 404 });
+    }
+  }
+
+  // Auto-submit if time expired while active (not paused)
+  if (
+    attempt.status === "IN_PROGRESS" &&
+    !attempt.isPaused &&
     Date.now() >= attempt.expiresAt.getTime()
   ) {
     attempt = await finalizeAttempt(attempt.id);
@@ -202,6 +263,10 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAuthenticated();
+  if (auth.error) return auth.error;
+  const { session } = auth;
+
   const { id } = await context.params;
   let body: {
     currentQuestionIndex?: number;
@@ -225,9 +290,21 @@ export async function PATCH(
   if (!attempt) {
     return NextResponse.json({ error: "Attempt not found" }, { status: 404 });
   }
+  if (attempt.userId !== session.userId) {
+    return NextResponse.json(
+      { error: "Forbidden: Cannot modify another user's attempt" },
+      { status: 403 }
+    );
+  }
   if (attempt.status !== "IN_PROGRESS") {
     return NextResponse.json(
       { error: "Attempt already completed" },
+      { status: 409 }
+    );
+  }
+  if (attempt.isPaused) {
+    return NextResponse.json(
+      { error: "Attempt is paused. Resume before saving." },
       { status: 409 }
     );
   }

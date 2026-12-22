@@ -9,6 +9,7 @@ export interface IafCommand {
 
 export interface IafAircraft {
   name: string;
+  category: "FIGHTER" | "TRANSPORT" | "HELICOPTERS" | "AIR_DEFENCE" | "TRAINING" | "RADAR_AWACS" | "UAV" | "MISSILES";
   roleEn: string;
   roleHi: string;
   origin: string;
@@ -109,9 +110,10 @@ export const IAF_COMMANDS: IafCommand[] = [
   },
 ];
 
-export const IAF_FLEET: IafAircraft[] = [
+export const IAF_FLEET: IafAircraft[] = ([
   {
     name: "HAL Tejas LCA",
+    category: "FIGHTER",
     roleEn: "Indigenous Light Combat Aircraft",
     roleHi: "स्वदेशी हल्का लड़ाकू विमान",
     origin: "India (HAL)",
@@ -120,6 +122,7 @@ export const IAF_FLEET: IafAircraft[] = [
   },
   {
     name: "Dassault Rafale",
+    category: "FIGHTER",
     roleEn: "Twin-Engine Multirole Fighter",
     roleHi: "ट्विन-इंजन मल्टीरोल फाइटर",
     origin: "France",
@@ -128,6 +131,7 @@ export const IAF_FLEET: IafAircraft[] = [
   },
   {
     name: "Sukhoi Su-30MKI",
+    category: "FIGHTER",
     roleEn: "Air Superiority Multirole Fighter",
     roleHi: "एयर सुपीरियरिटी लड़ाकू विमान",
     origin: "Russia / India (HAL)",
@@ -136,6 +140,7 @@ export const IAF_FLEET: IafAircraft[] = [
   },
   {
     name: "HAL Prachand (LCH)",
+    category: "HELICOPTERS",
     roleEn: "Light Combat Helicopter",
     roleHi: "हल्का लड़ाकू हेलीकॉप्टर",
     origin: "India (HAL)",
@@ -144,6 +149,7 @@ export const IAF_FLEET: IafAircraft[] = [
   },
   {
     name: "C-17 Globemaster III",
+    category: "TRANSPORT",
     roleEn: "Strategic Heavy Transport",
     roleHi: "सामरिक भारी परिवहन विमान",
     origin: "USA",
@@ -152,13 +158,106 @@ export const IAF_FLEET: IafAircraft[] = [
   },
   {
     name: "S-400 Triumf (Sudarshan Chakra)",
+    category: "AIR_DEFENCE",
     roleEn: "Long-Range Air Defence Missile System",
     roleHi: "लंबी दूरी की वायु रक्षा मिसाइल प्रणाली",
     origin: "Russia",
     factEn: "Protects Indian airspace against aircraft, drones, and cruise/ballistic missiles up to 400 km.",
     factHi: "400 किमी तक के दायरे में दुश्मन विमान, ड्रोन और मिसाइलों से भारतीय आकाश की रक्षा करता है।",
+  },  {
+    name: "C-130J-30 Super Hercules",
+    category: "TRANSPORT",
+    roleEn: "Tactical Transport Aircraft",
+    roleHi: "सामरिक परिवहन विमान",
+    origin: "USA",
+    factEn: "A versatile transport aircraft used by the IAF for personnel and cargo transportation.",
+    factHi: "IAF द्वारा कर्मियों और सामान के परिवहन के लिए इस्तेमाल किया जाने वाला बहुउपयोगी विमान।",
   },
-];
+  {
+    name: "C-295",
+    category: "TRANSPORT",
+    roleEn: "Medium Transport Aircraft",
+    roleHi: "मध्यम परिवहन विमान",
+    origin: "European design / India (TASL)",
+    factEn: "A modern transport aircraft selected by India to strengthen its transport aviation capability.",
+    factHi: "भारत की परिवहन विमानन क्षमता को मजबूत करने के लिए चुना गया आधुनिक परिवहन विमान।",
+  },
+  {
+    name: "Dornier Do-228",
+    category: "TRANSPORT",
+    roleEn: "Light Transport Aircraft",
+    roleHi: "हल्का परिवहन विमान",
+    origin: "Germany / India (HAL)",
+    factEn: "A versatile light aircraft used for transport and communication duties.",
+    factHi: "परिवहन और संपर्क संबंधी कार्यों के लिए इस्तेमाल किया जाने वाला बहुउपयोगी हल्का विमान।",
+  },
+  {
+    name: "HAL Dhruv",
+    category: "HELICOPTERS",
+    roleEn: "Advanced Light Helicopter",
+    roleHi: "उन्नत हल्का हेलीकॉप्टर",
+    origin: "India (HAL)",
+    factEn: "An indigenous multi-role helicopter developed by Hindustan Aeronautics Limited.",
+    factHi: "हिंदुस्तान एयरोनॉटिक्स लिमिटेड द्वारा विकसित स्वदेशी बहुउद्देशीय हेलीकॉप्टर।",
+  },
+  {
+    name: "Chetak",
+    category: "HELICOPTERS",
+    roleEn: "Light Utility Helicopter",
+    roleHi: "हल्का उपयोगिता हेलीकॉप्टर",
+    origin: "France / India",
+    factEn: "A light helicopter with a long history of service in Indian military aviation.",
+    factHi: "भारतीय सैन्य विमानन में लंबे समय से सेवा देने वाला हल्का हेलीकॉप्टर।",
+  },
+  {
+    name: "Boeing CH-47F Chinook",
+    category: "HELICOPTERS",
+    roleEn: "Heavy-Lift Transport Helicopter",
+    roleHi: "भारी परिवहन हेलीकॉप्टर",
+    origin: "USA",
+    factEn: "A tandem-rotor helicopter designed for heavy-lift transport duties.",
+    factHi: "भारी सामान और परिवहन संबंधी कार्यों के लिए बनाया गया टैंडम-रोटर हेलीकॉप्टर।",
+  },
+  {
+    name: "Pilatus PC-7 Mk II",
+    category: "TRAINING",
+    roleEn: "Basic Trainer Aircraft",
+    roleHi: "प्रारंभिक प्रशिक्षण विमान",
+    origin: "Switzerland",
+    factEn: "A turboprop aircraft used for basic flying training.",
+    factHi: "प्रारंभिक उड़ान प्रशिक्षण के लिए इस्तेमाल किया जाने वाला टर्बोप्रॉप विमान।",
+  },
+  {
+    name: "Hawk Mk-132",
+    category: "TRAINING",
+    roleEn: "Advanced Jet Trainer",
+    roleHi: "उन्नत जेट प्रशिक्षण विमान",
+    origin: "United Kingdom / India",
+    factEn: "A jet trainer used to prepare pilots for advanced flying training.",
+    factHi: "पायलटों को उन्नत उड़ान प्रशिक्षण के लिए तैयार करने वाला जेट विमान।",
+  },
+  {
+    name: "HTT-40",
+    category: "TRAINING",
+    roleEn: "Basic Trainer Aircraft",
+    roleHi: "प्रारंभिक प्रशिक्षण विमान",
+    origin: "India (HAL)",
+    factEn: "An indigenously developed basic trainer aircraft.",
+    factHi: "भारत में विकसित स्वदेशी प्रारंभिक प्रशिक्षण विमान।",
+  },
+  {
+    name: "NETRA AEW&C",
+    category: "RADAR_AWACS",
+    roleEn: "Airborne Early Warning and Control",
+    roleHi: "हवाई पूर्व चेतावनी एवं नियंत्रण प्रणाली",
+    origin: "India (DRDO)",
+    factEn: "An airborne system that helps provide a broad picture of aerial activity.",
+    factHi: "एक हवाई प्रणाली जो आसमान में होने वाली गतिविधियों की व्यापक जानकारी देने में मदद करती है।",
+  },
+] satisfies IafAircraft[]).filter((aircraft) =>
+  !(["TRANSPORT", "HELICOPTERS", "AIR_DEFENCE", "TRAINING", "RADAR_AWACS"] as string[])
+    .includes(aircraft.category)
+);
 
 export const IAF_RANKS: IafRank[] = [
   { rankEn: "Marshal of the Air Force", rankHi: "मार्शल ऑफ द एयर फोर्स", category: "Officer", equivalentEn: "Field Marshal (Army)" },
@@ -215,8 +314,8 @@ export const IAF_MILESTONES: IafMilestone[] = [
 
 export const IAF_ROADMAP = [
   {
-    stageEn: "Stage 1 · Class 6–9 (Current Foundation)",
-    stageHi: "चरण 1 · कक्षा 6–9 (वर्तमान आधार)",
+    stageEn: "Stage 1 · Class 6–12 (Current Foundation)",
+    stageHi: "चरण 1 · कक्षा 6–12 (वर्तमान आधार)",
     descEn: "Build rock-solid basics in Mathematics, Science, English comprehension, Logical Reasoning, GK, and physical fitness.",
     descHi: "गणित, विज्ञान, अंग्रेज़ी समझ, तर्कशक्ति, सामान्य ज्ञान और शारीरिक फिटनेस की मजबूत नींव बनाएं।",
   },

@@ -2,9 +2,11 @@
 
 import React, { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Award, Download, Lock, Shield, UserCheck } from "lucide-react";
+import { Award, Crown, Download, Lock, Shield, UserCheck } from "lucide-react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { usePwa } from "@/components/pwa/PwaProvider";
+
+type LoginRoleTab = "CADET" | "MENTOR" | "OWNER";
 
 function LoginForm() {
   const router = useRouter();
@@ -12,15 +14,18 @@ function LoginForm() {
   const { lang, setLang, t } = useLanguage();
   const { canInstall, isStandalone, triggerInstall } = usePwa();
 
-  const [roleTab, setRoleTab] = useState<"CADET" | "MENTOR">("CADET");
+  const [roleTab, setRoleTab] = useState<LoginRoleTab>("CADET");
   const [username, setUsername] = useState("cadet");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  function switchRole(nextRole: "CADET" | "MENTOR") {
+  function switchRole(nextRole: LoginRoleTab) {
     setRoleTab(nextRole);
-    setUsername(nextRole === "CADET" ? "cadet" : "mentor");
+    setUsername(
+      nextRole === "CADET" ? "cadet" : nextRole === "MENTOR" ? "mentor" : ""
+    );
+    setPassword("");
     setError("");
   }
 
@@ -32,7 +37,11 @@ function LoginForm() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({
+          username,
+          password,
+          expectedRole: roleTab,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -43,8 +52,12 @@ function LoginForm() {
       const nextPath = searchParams.get("next");
       if (nextPath && nextPath.startsWith("/")) {
         router.push(nextPath);
+      } else if (data.role === "OWNER") {
+        router.push("/owner");
+      } else if (data.role === "MENTOR") {
+        router.push("/mentor");
       } else {
-        router.push(data.role === "MENTOR" ? "/admin" : "/dashboard");
+        router.push("/dashboard");
       }
       router.refresh();
     } catch {
@@ -85,9 +98,7 @@ function LoginForm() {
           <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center shadow-lg border border-sky-300/40">
             <Award className="w-8 h-8 text-white" />
           </div>
-          <h1 className="text-xl font-bold tracking-tight">
-            IAF Prep
-          </h1>
+          <h1 className="text-xl font-bold tracking-tight">IAF Prep</h1>
           <p className="text-xs text-sky-300 mt-1">
             {t(
               "Indian Air Force Academy · Touch the Sky with Glory",
@@ -97,31 +108,43 @@ function LoginForm() {
         </div>
 
         <div className="p-6">
-          {/* Role Switcher */}
-          <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl mb-5">
+          {/* 3-Role Switcher */}
+          <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl mb-5">
             <button
               type="button"
               onClick={() => switchRole("CADET")}
-              className={`flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold transition ${
+              className={`flex items-center justify-center gap-1.5 py-2 px-1 rounded-lg text-xs sm:text-sm font-semibold transition ${
                 roleTab === "CADET"
                   ? "bg-white text-[#0B2545] shadow-sm"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              <UserCheck className="w-4 h-4" />
-              <span>{t("Cadet Login", "कैडेट लॉगिन")}</span>
+              <UserCheck className="w-3.5 h-3.5 shrink-0" />
+              <span>{t("Cadet", "कैडेट")}</span>
             </button>
             <button
               type="button"
               onClick={() => switchRole("MENTOR")}
-              className={`flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold transition ${
+              className={`flex items-center justify-center gap-1.5 py-2 px-1 rounded-lg text-xs sm:text-sm font-semibold transition ${
                 roleTab === "MENTOR"
                   ? "bg-white text-[#0B2545] shadow-sm"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              <Shield className="w-4 h-4" />
-              <span>{t("Mentor Panel", "मेंटोर लॉगिन")}</span>
+              <Shield className="w-3.5 h-3.5 shrink-0" />
+              <span>{t("Mentor", "मेंटोर")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchRole("OWNER")}
+              className={`flex items-center justify-center gap-1.5 py-2 px-1 rounded-lg text-xs sm:text-sm font-semibold transition ${
+                roleTab === "OWNER"
+                  ? "bg-amber-500 text-white shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Crown className="w-3.5 h-3.5 shrink-0" />
+              <span>{t("Owner", "स्वामी")}</span>
             </button>
           </div>
 
@@ -137,7 +160,13 @@ function LoginForm() {
                 required
                 autoComplete="username"
                 className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500"
-                placeholder={roleTab === "CADET" ? "cadet" : "mentor"}
+                placeholder={
+                  roleTab === "CADET"
+                    ? "cadet"
+                    : roleTab === "MENTOR"
+                    ? "mentor"
+                    : t("Enter Owner ID", "ओनर आईडी दर्ज करें")
+                }
               />
             </div>
 
@@ -172,6 +201,10 @@ function LoginForm() {
             >
               {loading
                 ? t("Verifying...", "जाँच हो रही है...")
+                : roleTab === "OWNER"
+                ? t("Enter Owner Console", "ओनर कंसोल में प्रवेश करें")
+                : roleTab === "MENTOR"
+                ? t("Enter Mentor Portal", "मेंटोर पोर्टल में प्रवेश करें")
                 : t("Enter Examination Portal", "परीक्षा पोर्टल में प्रवेश करें")}
             </button>
           </form>
@@ -189,8 +222,8 @@ function LoginForm() {
             )}
             <p className="font-medium text-slate-600">
               {t(
-                "Private Access Only — Authorized Cadet & Mentor Credentials Required",
-                "केवल निजी उपयोग हेतु — अधिकृत कैडेट एवं मेंटोर लॉगिन आवश्यक"
+                "Private Access Only — Authorized Cadet, Mentor & Owner Credentials Required",
+                "केवल निजी उपयोग हेतु — अधिकृत कैडेट, मेंटोर एवं ओनर लॉगिन आवश्यक"
               )}
             </p>
           </div>

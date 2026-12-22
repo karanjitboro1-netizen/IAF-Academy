@@ -1,15 +1,14 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "@/lib/auth";
+import { requireAdminOrMentorPermission } from "@/lib/rbac";
+import { validateExplanationImage } from "@/lib/exam-validation";
 import { prisma } from "@/lib/db";
 
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const session = await getServerSession();
-  if (!session || session.role !== "MENTOR") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminOrMentorPermission("canManageQuestions");
+  if (auth.error) return auth.error;
 
   const { id } = await context.params;
   let body: Record<string, unknown>;
@@ -17,6 +16,13 @@ export async function PATCH(
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  if (typeof body.explanationImage === "string") {
+    const imgErr = validateExplanationImage(body.explanationImage);
+    if (imgErr) {
+      return NextResponse.json({ error: imgErr }, { status: 400 });
+    }
   }
 
   const updated = await prisma.question.update({
@@ -51,6 +57,11 @@ export async function PATCH(
       ...(typeof body.explanationHi === "string"
         ? { explanationHi: body.explanationHi }
         : {}),
+      ...(body.explanationImage === null
+        ? { explanationImage: null }
+        : typeof body.explanationImage === "string"
+        ? { explanationImage: body.explanationImage.trim() || null }
+        : {}),
     },
   });
 
@@ -61,10 +72,8 @@ export async function DELETE(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const session = await getServerSession();
-  if (!session || session.role !== "MENTOR") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const auth = await requireAdminOrMentorPermission("canManageQuestions");
+  if (auth.error) return auth.error;
 
   const { id } = await context.params;
   await prisma.question.delete({ where: { id } });

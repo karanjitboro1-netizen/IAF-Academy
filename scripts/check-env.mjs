@@ -63,6 +63,18 @@ const checks = [
     ok: Boolean(process.env.MENTOR_PASSWORD && process.env.MENTOR_PASSWORD.length >= 8),
     note: process.env.MENTOR_PASSWORD ? `SET (${process.env.MENTOR_PASSWORD.length} chars)` : "MISSING",
   },
+  {
+    name: "OWNER_USERNAME",
+    ok: Boolean(process.env.OWNER_USERNAME),
+    note: process.env.OWNER_USERNAME ? "SET" : "MISSING",
+  },
+  {
+    name: "OWNER_PASSWORD",
+    ok: Boolean(process.env.OWNER_PASSWORD && process.env.OWNER_PASSWORD.length >= 8),
+    note: process.env.OWNER_PASSWORD
+      ? `SET (${process.env.OWNER_PASSWORD.length} chars)`
+      : "MISSING",
+  },
 ];
 
 for (const c of checks) {

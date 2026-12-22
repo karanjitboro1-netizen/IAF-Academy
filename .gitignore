@@ -43,3 +43,68 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+.vercel
+.env*
+
+# Local project copies and recovery folders
+/iaf-prep-new/
+/IAF-Prep-*-Backup-*/
+/iaf-prep-security-backups/
+
+# Backup and recovery files
+*.backup
+*.backup-*
+*.bak
+*.patch
+*.zip
+*.before-*
+*.git-backup.*
+*.git-recovery.*
+
+# Local diagnostic scripts
+/check-*.cjs
+/check-*.mjs
+
+# Local environment backups
+.env*.backup
+.env*.login-backup
+
+# Local database exports
+*.db
+*.db-*
+
+# Additional backup filename patterns
+*-backup*
+*.backup.*
+*before-*
+
+# Keep the safe environment template
+!.env.example
+
+# Local credentials
+Password.txt
+
+
+# Temporary local diagnostics and recovery files
+/cleanup-aircraft.cjs
+/create-iaf-command-table.cjs
+/inspect-aircraft.cjs
+/inspect-commands.cjs
+/restore-7-iaf-commands.cjs
+/restore-iaf-operations.cjs
+/iaf-knowledge-model.txt
+/iaf-usage-report.txt
+/prisma/schema.production-check.prisma
+
+# Local diagnostic and one-time verification scripts
+/scripts/check-current-db.mjs
+/scripts/check-prisma.mjs
+/scripts/check-push-table.mjs
+/scripts/recover-one-blob-entry.mjs
+/scripts/verify-image-content.mjs
+/scripts/verify-one-blob.mjs
+/scripts/seed-iaf-ranks.cjs
+
+# One-time local image migration
+/scripts/migrate-explanation-images-to-blob.mjs

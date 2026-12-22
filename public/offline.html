@@ -48,6 +48,13 @@
         line-height: 1.55;
         color: #475569;
       }
+      .status {
+        margin: 0 0 14px;
+        font-size: 12px;
+        color: #0369a1;
+        font-weight: 600;
+        min-height: 18px;
+      }
       button {
         background: #0b2545;
         color: #fff;
@@ -62,20 +69,70 @@
       button:hover {
         background: #133b6e;
       }
+      button:disabled {
+        opacity: 0.65;
+        cursor: wait;
+      }
     </style>
   </head>
   <body>
     <div class="card">
-      <div class="badge">IAF Prep · Online Examination Only</div>
-      <h1>Internet connection required</h1>
+      <div class="badge">IAF Prep · Connection Required</div>
+      <h1>Waiting for server connection</h1>
       <p>
-        IAF Prep requires an active internet connection to load examinations,
-        run the server-synced timer, and save your test history securely.
+        IAF Prep requires an active connection to load examinations, sync your
+        live timer, and save test results securely. Your saved data remains intact.
       </p>
       <p style="font-size: 13px; color: #64748b">
-        ऑनलाइन परीक्षा देने और परिणाम सहेजने के लिए कृपया इंटरनेट से जुड़ें।
+        ऑनलाइन परीक्षा और परिणाम सिंक करने के लिए कनेक्शन की प्रतीक्षा हो रही है।
       </p>
-      <button onclick="window.location.reload()">Retry Connection / पुनः प्रयास करें</button>
+      <div id="conn-status" class="status"></div>
+      <button id="retry-btn" type="button" onclick="retryConnection(true)">
+        Retry Connection / पुनः प्रयास करें
+      </button>
     </div>
+
+    <script>
+      async function retryConnection(manual) {
+        var btn = document.getElementById("retry-btn");
+        var status = document.getElementById("conn-status");
+        if (manual && btn) {
+          btn.disabled = true;
+          if (status) status.textContent = "Checking server /api/health...";
+        }
+        try {
+          var controller = new AbortController();
+          var timer = setTimeout(function () {
+            controller.abort();
+          }, 3500);
+          var res = await fetch("/api/health", {
+            method: "GET",
+            cache: "no-store",
+            signal: controller.signal,
+          });
+          clearTimeout(timer);
+          if (res.ok || res.status > 0) {
+            if (status) status.textContent = "Connection restored! Reloading...";
+            window.location.reload();
+            return;
+          }
+        } catch (err) {
+          if (manual && status) {
+            status.textContent = "Still offline. Will retry automatically...";
+          }
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      }
+
+      window.addEventListener("online", function () {
+        retryConnection(false);
+      });
+      // Automatically recover as soon as localhost or internet comes back
+      retryConnection(false);
+      setInterval(function () {
+        retryConnection(false);
+      }, 4000);
+    </script>
   </body>
 </html>

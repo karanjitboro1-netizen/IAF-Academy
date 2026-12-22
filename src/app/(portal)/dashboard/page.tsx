@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { getServerSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { SUBJECT_LIST } from "@/lib/constants";
 import { DashboardClient } from "@/components/dashboard/DashboardClient";
@@ -24,6 +26,11 @@ function calcStreak(dates: Date[]): number {
 }
 
 export default async function DashboardPage() {
+  const session = await getServerSession();
+  if (!session) {
+    redirect("/login");
+  }
+
   const [setting, exams, completedAttempts] = await Promise.all([
     prisma.siteSetting.findUnique({ where: { id: "default" } }),
     prisma.exam.findMany({
@@ -31,14 +38,15 @@ export default async function DashboardPage() {
       include: {
         questions: { select: { id: true, sectionName: true } },
         attempts: {
+          where: { userId: session.userId },
           orderBy: { startedAt: "desc" },
           select: { id: true, status: true, percentage: true },
         },
       },
-      orderBy: [{ createdAt: "asc" }],
+      orderBy: [{ scheduledDate: "desc" }, { createdAt: "desc" }],
     }),
     prisma.testAttempt.findMany({
-      where: { status: "COMPLETED" },
+      where: { status: "COMPLETED", userId: session.userId },
       include: {
         exam: { select: { titleEn: true, titleHi: true } },
         answers: {
@@ -50,7 +58,9 @@ export default async function DashboardPage() {
   ]);
 
   const examItems = exams.map((e) => {
-    const inProgress = e.attempts.find((a) => a.status === "IN_PROGRESS");
+    const latestAttempt = e.attempts[0];
+    const inProgress =
+      latestAttempt?.status === "IN_PROGRESS" ? latestAttempt : null;
     const completed = e.attempts.filter((a) => a.status === "COMPLETED");
     const best =
       completed.length > 0
@@ -147,7 +157,15 @@ export default async function DashboardPage() {
     <DashboardClient
       cadetName={setting?.cadetName || "Cadet"}
       targetGoal={
-        setting?.targetGoal || "Foundation (Class 6–9) → Indian Air Force"
+        setting?.targetGoal || "Foundation (Class 6–12) → Indian Air Force"
+      }
+      welcomeMessageEn={
+        setting?.welcomeMessageEn ||
+        "Stay consistent with your daily MCQ drills and Sunday Full-Length Mocks to build your foundation for the Indian Air Force."
+      }
+      welcomeMessageHi={
+        setting?.welcomeMessageHi ||
+        "भारतीय वायु सेना की मजबूत नींव बनाने के लिए रोज़ाना अभ्यास सेट और रविवार पूर्ण-लंबाई मॉक टेस्ट हल करें।"
       }
       exams={examItems}
       summary={{

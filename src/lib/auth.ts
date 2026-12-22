@@ -1,81 +1,204 @@
-import crypto from "crypto";
 import { cookies } from "next/headers";
+import { prisma } from "@/lib/db";
+import {
+  ensureCoreAccounts,
+  getEnvCredentialsForRole,
+} from "@/lib/accounts";
+import {
+  timingSafeStringMatch,
+  verifyPasswordHash,
+} from "@/lib/password";
 import {
   SESSION_COOKIE_NAME,
   signSessionToken,
   verifySessionToken,
+  isValidUserRole,
   type SessionPayload,
   type UserRole,
-} from "./session";
+} from "@/lib/session";
 
 export {
   SESSION_COOKIE_NAME,
   signSessionToken,
   verifySessionToken,
+  isValidUserRole,
   type SessionPayload,
   type UserRole,
 };
 
-function timingSafeMatch(input: string, expected: string): boolean {
-  const a = crypto.createHash("sha256").update(input).digest();
-  const b = crypto.createHash("sha256").update(expected).digest();
-  return crypto.timingSafeEqual(a, b);
+export interface VerifiedSession extends SessionPayload {
+  userId: string;
 }
 
-function isCloudProduction(): boolean {
-  return (
-    process.env.VERCEL === "1" ||
-    (process.env.NODE_ENV === "production" &&
-      (process.env.DATABASE_URL || "").startsWith("postgres"))
+export interface AuthAttemptResult {
+  session: VerifiedSession | null;
+  reason?: "INVALID" | "DISABLED" | "ROLE_MISMATCH" | "OWNER_NOT_CONFIGURED";
+}
+
+/**
+ * Authenticates credentials against database UserAccount records while preserving
+ * existing environment-configured Cadet/Mentor credentials seamlessly.
+ */
+export async function authenticateUser(
+  usernameInput: string,
+  passwordInput: string,
+  expectedRole?: UserRole
+): Promise<AuthAttemptResult> {
+  await ensureCoreAccounts();
+
+  const normalizedInput = usernameInput.trim().toLowerCase();
+  if (!normalizedInput || !passwordInput) {
+    return { session: null, reason: "INVALID" };
+  }
+
+  if (expectedRole === "OWNER") {
+    const ownerAccountsCount = await prisma.userAccount.count({
+      where: { role: "OWNER" },
+    });
+    if (
+      ownerAccountsCount === 0 &&
+      (!process.env.OWNER_USERNAME || !process.env.OWNER_PASSWORD)
+    ) {
+      return { session: null, reason: "OWNER_NOT_CONFIGURED" };
+    }
+  }
+
+  // Look up matching account case-insensitively across stored UserAccounts
+  const accounts = await prisma.userAccount.findMany();
+  const matchedAccount = accounts.find(
+    (a) => a.username.trim().toLowerCase() === normalizedInput
   );
+
+  if (matchedAccount) {
+    if (!isValidUserRole(matchedAccount.role)) {
+      return { session: null, reason: "INVALID" };
+    }
+
+    let passwordValid = false;
+    if (matchedAccount.passwordHash) {
+      passwordValid = verifyPasswordHash(
+        passwordInput,
+        matchedAccount.passwordHash
+      );
+    } else {
+      const envCred = getEnvCredentialsForRole(matchedAccount.role);
+      passwordValid = Boolean(
+        envCred.password && timingSafeStringMatch(passwordInput, envCred.password)
+      );
+    }
+
+    if (!passwordValid) {
+      return { session: null, reason: "INVALID" };
+    }
+
+    if (!matchedAccount.isActive) {
+      return { session: null, reason: "DISABLED" };
+    }
+
+    if (expectedRole && matchedAccount.role !== expectedRole) {
+      return { session: null, reason: "ROLE_MISMATCH" };
+    }
+
+    await prisma.userAccount.update({
+      where: { id: matchedAccount.id },
+      data: { lastLoginAt: new Date() },
+    });
+
+    return {
+      session: {
+        userId: matchedAccount.id,
+        role: matchedAccount.role,
+        username: matchedAccount.username,
+        displayName: matchedAccount.displayName,
+      },
+    };
+  }
+
+  return { session: null, reason: "INVALID" };
 }
 
+/**
+ * Legacy synchronous helper preserved for compatibility; prefers authenticateUser().
+ */
 export function verifyPrivateCredentials(
   usernameInput: string,
   passwordInput: string
 ): SessionPayload | null {
   const username = usernameInput.trim();
   const password = passwordInput;
-  const cloudProd = isCloudProduction();
+  if (!username || !password) return null;
 
-  const cadetUser = process.env.CADET_USERNAME || (cloudProd ? "" : "cadet");
-  const cadetPass =
-    process.env.CADET_PASSWORD || (cloudProd ? "" : "IAF@Cadet2026");
-  const mentorUser = process.env.MENTOR_USERNAME || (cloudProd ? "" : "mentor");
-  const mentorPass =
-    process.env.MENTOR_PASSWORD || (cloudProd ? "" : "IAF@Mentor2026");
-
-  if (
-    mentorUser &&
-    mentorPass &&
-    timingSafeMatch(username.toLowerCase(), mentorUser.toLowerCase()) &&
-    timingSafeMatch(password, mentorPass)
-  ) {
-    return {
-      role: "MENTOR",
-      username: mentorUser,
-      displayName: "Mentor (Admin)",
-    };
-  }
-
-  if (
-    cadetUser &&
-    cadetPass &&
-    timingSafeMatch(username.toLowerCase(), cadetUser.toLowerCase()) &&
-    timingSafeMatch(password, cadetPass)
-  ) {
-    return {
-      role: "CADET",
-      username: cadetUser,
-      displayName: "Cadet",
-    };
+  const roles: UserRole[] = ["OWNER", "MENTOR", "CADET"];
+  for (const role of roles) {
+    const envCred = getEnvCredentialsForRole(role);
+    if (
+      envCred.username &&
+      envCred.password &&
+      timingSafeStringMatch(username.toLowerCase(), envCred.username.toLowerCase()) &&
+      timingSafeStringMatch(password, envCred.password)
+    ) {
+      return {
+        userId:
+          role === "OWNER"
+            ? "owner-primary"
+            : role === "MENTOR"
+            ? "mentor-primary"
+            : "cadet-primary",
+        role,
+        username: envCred.username,
+        displayName:
+          role === "OWNER"
+            ? "Academy Owner"
+            : role === "MENTOR"
+            ? "Mentor"
+            : "Cadet",
+      };
+    }
   }
 
   return null;
 }
 
-export async function getServerSession(): Promise<SessionPayload | null> {
+/**
+ * Server-side session verification against database account status and role.
+ * Never trusts client headers or tampered role claims.
+ */
+export async function getServerSession(): Promise<VerifiedSession | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  return verifySessionToken(token);
+  const parsed = await verifySessionToken(token);
+  if (!parsed) return null;
+
+  await ensureCoreAccounts();
+
+  const userId =
+    parsed.userId ||
+    (parsed.role === "OWNER"
+      ? "owner-primary"
+      : parsed.role === "MENTOR"
+      ? "mentor-primary"
+      : "cadet-primary");
+
+  const dbAccount = await prisma.userAccount.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      role: true,
+      username: true,
+      displayName: true,
+      isActive: true,
+    },
+  });
+
+  if (!dbAccount || !dbAccount.isActive || !isValidUserRole(dbAccount.role)) {
+    return null;
+  }
+
+  // Authoritative role & identity always come from the server database record
+  return {
+    userId: dbAccount.id,
+    role: dbAccount.role,
+    username: dbAccount.username,
+    displayName: dbAccount.displayName,
+  };
 }
