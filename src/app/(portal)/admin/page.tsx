@@ -1,7 +1,7 @@
-﻿import { redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { getServerSession } from "@/lib/auth";
-import { getMentorPermissionsForUser } from "@/lib/accounts";
+import { getDefaultSiteSetting, getMentorPermissionsForUser } from "@/lib/accounts";
 import { isCloudProductionRuntime } from "@/lib/exam-sync";
 import { getSecuritySettings } from "@/lib/rbac";
 import { prisma } from "@/lib/db";
@@ -41,13 +41,24 @@ export default async function AdminPage() {
     permissions.canPublishExams ||
     permissions.canDeleteExams;
   const canReadCadetStats = isOwner || permissions.canViewCadetResults;
+  const initialTab = canReadQuestions ? "QUESTIONS" : "EXAMS";
 
-  const [setting, questions, exams, completedCadetAttempts, syncRequests, iafKnowledgeItems, iafOverviewItems, iafCommands, iafOperations, iafRanks] = await Promise.all([
-    prisma.siteSetting.findUnique({ where: { id: "default" } }),
-    canReadQuestions
+  const [
+    setting,
+    questionCount,
+    examCount,
+    questions,
+    exams,
+    cadetAggregate,
+    syncRequests,
+  ] = await Promise.all([
+    getDefaultSiteSetting(),
+    canReadQuestions ? prisma.question.count() : Promise.resolve(0),
+    canReadExams ? prisma.exam.count() : Promise.resolve(0),
+    initialTab === "QUESTIONS" && canReadQuestions
       ? prisma.question.findMany({ orderBy: { createdAt: "desc" } })
       : Promise.resolve([]),
-    canReadExams
+    initialTab === "EXAMS" && canReadExams
       ? prisma.exam.findMany({
           include: {
             questions: {
@@ -60,12 +71,13 @@ export default async function AdminPage() {
         })
       : Promise.resolve([]),
     canReadCadetStats
-      ? prisma.testAttempt.findMany({
+      ? prisma.testAttempt.aggregate({
           where: { status: "COMPLETED", accountRole: "CADET" },
-          select: { percentage: true },
+          _count: { _all: true },
+          _avg: { percentage: true },
         })
       : Promise.resolve(null),
-    canReadExams
+    initialTab === "EXAMS" && canReadExams
       ? prisma.examPublicationRequest.findMany({
           select: {
             id: true,
@@ -87,49 +99,14 @@ export default async function AdminPage() {
           take: 30,
         })
       : Promise.resolve([]),
-    isOwner
-      ? prisma.iafKnowledgeItem.findMany({
-          orderBy: [{ category: "asc" }, { nameEn: "asc" }],
-          include: {
-            photos: { orderBy: { sortOrder: "asc" } },
-          },
-        })
-      : Promise.resolve([]),
-    isOwner
-      ? prisma.iafOverviewItem.findMany({
-          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-        })
-      : Promise.resolve([]),
-    isOwner
-      ? prisma.iafCommand.findMany({
-          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-        })
-      : Promise.resolve([]),
-    isOwner
-      ? prisma.iafOperation.findMany({
-          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-        })
-      : Promise.resolve([]),
-    isOwner
-      ? prisma.iafRank.findMany({
-          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-        })
-      : Promise.resolve([]),
   ]);
 
-  const cadetStats = completedCadetAttempts
+  const cadetStats = cadetAggregate
     ? {
-        totalAttempts: completedCadetAttempts.length,
+        totalAttempts: cadetAggregate._count._all,
         avgPercentage:
-          completedCadetAttempts.length > 0
-            ? Number(
-                (
-                  completedCadetAttempts.reduce(
-                    (acc, a) => acc + a.percentage,
-                    0
-                  ) / completedCadetAttempts.length
-                ).toFixed(1)
-              )
+          cadetAggregate._count._all > 0 && cadetAggregate._avg.percentage !== null
+            ? Number(cadetAggregate._avg.percentage.toFixed(1))
             : 0,
       }
     : null;
@@ -190,11 +167,14 @@ export default async function AdminPage() {
         questionIds: e.questions.map((eq) => eq.questionId),
       }))}
       cadetStats={cadetStats}
-      initialIafKnowledgeItems={iafKnowledgeItems}
-      initialIafOverviewItems={iafOverviewItems}
-      initialIafCommands={iafCommands}
-      initialIafOperations={iafOperations}
-      initialIafRanks={iafRanks}
+      initialQuestionCount={questionCount}
+      initialExamCount={examCount}
+      initialIafKnowledgeItems={[]}
+      initialIafOverviewItems={[]}
+      initialIafCommands={[]}
+      initialIafOperations={[]}
+      initialIafRanks={[]}
+      initialIafRoadmapItems={[]}
     />
   );
 }

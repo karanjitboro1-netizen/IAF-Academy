@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   BookPlus,
@@ -16,6 +16,7 @@ import {
   Flag,
   Settings,
   ShieldCheck,
+  Target,
   Trash2,
   X,
 } from "lucide-react";
@@ -368,6 +369,23 @@ interface AdminIafOperation {
   isActive: boolean;
 }
 
+interface AdminIafRoadmapItem {
+  id: string;
+  key: string;
+  stageEn: string;
+  stageHi: string;
+  descEn: string;
+  descHi: string;
+  eligibility: string;
+  ageCriteria: string;
+  educationQualification: string;
+  selectionProcess: string;
+  preparationGuidance: string;
+  imageUrl: string | null;
+  sortOrder: number;
+  isActive: boolean;
+}
+
 interface AdminProps {
   userRole: "OWNER" | "MENTOR";
   isProductionRuntime: boolean;
@@ -387,6 +405,9 @@ interface AdminProps {
   initialIafCommands: AdminIafCommand[];
   initialIafOperations: AdminIafOperation[];
   initialIafRanks: AdminIafRank[];
+  initialIafRoadmapItems: AdminIafRoadmapItem[];
+  initialQuestionCount?: number;
+  initialExamCount?: number;
   cadetStats: {
     totalAttempts: number;
     avgPercentage: number;
@@ -401,12 +422,12 @@ const SAMPLE_BULK_JSON = JSON.stringify(
       difficulty: "LEVEL_1",
       examTrack: "FOUNDATION_6_9",
       questionEn: "What is 25% of 200?",
-      questionHi: "200 Ã Â¤â€¢Ã Â¤Â¾ 25% Ã Â¤â€¢Ã Â¤Â¿Ã Â¤Â¤Ã Â¤Â¨Ã Â¤Â¾ Ã Â¤Â¹Ã Â¥â€¹Ã Â¤Â¤Ã Â¤Â¾ Ã Â¤Â¹Ã Â¥Ë†?",
+      questionHi: "200 का 25% कितना होता है?",
       optionsEn: ["25", "40", "50", "75"],
       optionsHi: ["25", "40", "50", "75"],
       correctOption: 2,
-      explanationEn: "25% of 200 = (25/100) Ãƒâ€” 200 = 50.",
-      explanationHi: "200 Ã Â¤â€¢Ã Â¤Â¾ 25% = (25/100) Ãƒâ€” 200 = 50Ã Â¥Â¤",
+      explanationEn: "25% of 200 = (25/100) × 200 = 50.",
+      explanationHi: "200 का 25% = (25/100) × 200 = 50।",
     },
   ],
   null,
@@ -490,6 +511,9 @@ export function AdminClient({
   initialIafCommands,
   initialIafOperations,
   initialIafRanks,
+  initialIafRoadmapItems,
+  initialQuestionCount,
+  initialExamCount,
   cadetStats,
 }: AdminProps) {
   const { t } = useLanguage();
@@ -510,9 +534,26 @@ export function AdminClient({
     permissions.canPublishExams ||
     permissions.canDeleteExams;
 
-  const [tab, setTab] = useState<"QUESTIONS" | "EXAMS" | "SETTINGS" | "AIRCRAFT" | "MOTTO" | "COMMANDS" | "OPERATIONS" | "RANKS">(() =>
-    canManageQuestions ? "QUESTIONS" : "EXAMS"
+  const initialTab = canManageQuestions ? "QUESTIONS" : "EXAMS";
+  const [tab, setTab] = useState<"QUESTIONS" | "EXAMS" | "SETTINGS" | "AIRCRAFT" | "MOTTO" | "COMMANDS" | "OPERATIONS" | "ROADMAP" | "RANKS">(
+    initialTab
   );
+  const loadedTabsRef = useRef<Record<string, boolean>>({
+    QUESTIONS: initialTab === "QUESTIONS" || initialQuestions.length > 0,
+    EXAMS: initialTab === "EXAMS" || initialExams.length > 0,
+    MOTTO: initialIafOverviewItems.length > 0,
+    COMMANDS: initialIafCommands.length > 0,
+    AIRCRAFT: initialIafKnowledgeItems.length > 0,
+    RANKS: initialIafRanks.length > 0,
+    OPERATIONS: initialIafOperations.length > 0,
+    ROADMAP: initialIafRoadmapItems.length > 0,
+    SETTINGS: true,
+  });
+  const [loadedFlags, setLoadedFlags] = useState<Record<string, boolean>>(
+    () => ({ ...loadedTabsRef.current })
+  );
+  const [loadingTab, setLoadingTab] = useState<string | null>(null);
+  const [questionPage, setQuestionPage] = useState(1);
   const [questions, setQuestions] = useState<AdminQuestion[]>(initialQuestions);
   const [exams, setExams] = useState<AdminExam[]>(initialExams);
   const [iafKnowledgeItems, setIafKnowledgeItems] =
@@ -554,6 +595,25 @@ export function AdminClient({
     isActive: true,
   });
   const [iafRanks, setIafRanks] = useState<AdminIafRank[]>(initialIafRanks);
+  const [iafRoadmapItems, setIafRoadmapItems] =
+    useState<AdminIafRoadmapItem[]>(initialIafRoadmapItems);
+  const [editingIafRoadmapId, setEditingIafRoadmapId] =
+    useState<string | null>(null);
+  const [uploadingRoadmapImage, setUploadingRoadmapImage] = useState(false);
+  const [iafRoadmapForm, setIafRoadmapForm] = useState({
+    stageEn: "",
+    stageHi: "",
+    descEn: "",
+    descHi: "",
+    eligibility: "",
+    ageCriteria: "",
+    educationQualification: "",
+    selectionProcess: "",
+    preparationGuidance: "",
+    imageUrl: "",
+    sortOrder: 0,
+    isActive: true,
+  });
   const [editingIafRankId, setEditingIafRankId] = useState<string | null>(null);
   const [iafRankForm, setIafRankForm] = useState({
     rankEn: "",
@@ -669,6 +729,89 @@ export function AdminClient({
   const [filterSubject, setFilterSubject] = useState("ALL");
   const [searchQ, setSearchQ] = useState("");
 
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadTabIfNeeded() {
+      if (loadedTabsRef.current[tab]) return;
+
+      setLoadingTab(tab);
+      let ok = true;
+      try {
+        if (tab === "QUESTIONS") {
+          if (canManageQuestions) {
+            ok = await reloadQuestions();
+          }
+        } else if (tab === "EXAMS") {
+          const jobs: Promise<boolean>[] = [];
+          if (canViewExamList) {
+            jobs.push(reloadExams());
+            jobs.push(
+              fetch("/api/admin/sync/submit", { cache: "no-store" })
+                .then(async (r) => {
+                  if (!r.ok) return false;
+                  const data = await r.json().catch(() => null);
+                  if (!cancelled && data && Array.isArray(data.requests)) {
+                    setSyncRequests(data.requests);
+                  }
+                  return true;
+                })
+                .catch(() => false)
+            );
+          }
+          if (canManageQuestions && !loadedTabsRef.current.QUESTIONS) {
+            jobs.push(
+              reloadQuestions().then((qOk) => {
+                if (qOk) {
+                  loadedTabsRef.current.QUESTIONS = true;
+                  if (!cancelled) {
+                    setLoadedFlags((prev) => ({ ...prev, QUESTIONS: true }));
+                  }
+                }
+                return qOk;
+              })
+            );
+          }
+          const results = await Promise.all(jobs);
+          ok = results.every(Boolean);
+        } else if (tab === "MOTTO" && userRole === "OWNER") {
+          ok = await reloadIafOverview();
+        } else if (tab === "COMMANDS" && userRole === "OWNER") {
+          ok = await reloadIafCommands();
+        } else if (tab === "AIRCRAFT" && userRole === "OWNER") {
+          ok = await reloadIafKnowledge();
+        } else if (tab === "RANKS" && userRole === "OWNER") {
+          ok = await reloadIafRanks();
+        } else if (tab === "OPERATIONS" && userRole === "OWNER") {
+          ok = await reloadIafOperations();
+        } else if (tab === "ROADMAP" && userRole === "OWNER") {
+          ok = await reloadIafRoadmap();
+        }
+
+        if (ok) {
+          loadedTabsRef.current[tab] = true;
+          if (!cancelled) {
+            setLoadedFlags((prev) => ({ ...prev, [tab]: true }));
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          notify("Network error while loading section data.", true);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingTab((prev) => (prev === tab ? null : prev));
+        }
+      }
+    }
+
+    void loadTabIfNeeded();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
   // Add single question state
   const [qForm, setQForm] = useState({
     subject: "MATH",
@@ -769,36 +912,62 @@ export function AdminClient({
     }
   }
 
-  async function reloadQuestions() {
-    const res = await fetch("/api/admin/questions");
-    const data = await res.json();
-    if (res.ok && data.questions) setQuestions(data.questions);
-  }
-
-  async function reloadExams() {
-    const res = await fetch("/api/admin/exams");
-    const data = await res.json();
-    if (res.ok && data.exams) {
-      setExams(
-        data.exams.map(
-          (e: AdminExam & { questions?: Array<{ questionId: string }>; _count?: { questions: number; attempts: number } }) => ({
-            ...e,
-            questionCount: e._count?.questions ?? 0,
-            attemptCount: e._count?.attempts ?? 0,
-            questionIds: e.questions ? e.questions.map((q) => q.questionId) : e.questionIds,
-          })
-        )
-      );
+  async function reloadQuestions(): Promise<boolean> {
+    try {
+      const res = await fetch("/api/admin/questions");
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.questions) {
+        setQuestions(data.questions);
+        return true;
+      }
+      notify(data.error || "Could not reload Question Bank.", true);
+      return false;
+    } catch {
+      notify("Network error while loading Question Bank.", true);
+      return false;
     }
   }
 
-  async function reloadIafKnowledge() {
-    const res = await fetch("/api/admin/iaf-knowledge");
-    const data = await res.json();
-    if (res.ok && data.items) {
-      setIafKnowledgeItems(data.items);
-    } else {
+  async function reloadExams(): Promise<boolean> {
+    try {
+      const res = await fetch("/api/admin/exams");
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.exams) {
+        setExams(
+          data.exams.map(
+            (e: AdminExam & { questions?: Array<{ questionId: string }>; _count?: { questions: number; attempts: number } }) => ({
+              ...e,
+              questionCount: e._count?.questions ?? 0,
+              attemptCount: e._count?.attempts ?? 0,
+              questionIds: e.questions ? e.questions.map((q) => q.questionId) : e.questionIds,
+            })
+          )
+        );
+        return true;
+      }
+      notify(data.error || "Could not reload Examinations.", true);
+      return false;
+    } catch {
+      notify("Network error while loading Examinations.", true);
+      return false;
+    }
+  }
+
+  async function reloadIafKnowledge(): Promise<boolean> {
+    try {
+      const res = await fetch("/api/admin/iaf-knowledge", {
+        cache: "no-store",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.items) {
+        setIafKnowledgeItems(data.items);
+        return true;
+      }
       notify(data.error || "Could not reload aircraft entries.", true);
+      return false;
+    } catch {
+      notify("Network error while loading aircraft entries.", true);
+      return false;
     }
   }
 
@@ -997,13 +1166,27 @@ export function AdminClient({
         }
       );
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
         notify(data.error || "Could not save aircraft entry.", true);
         return;
       }
 
+      if (data.item) {
+        setIafKnowledgeItems((prev) => {
+          const next = isEditing
+            ? prev.map((entry) =>
+                entry.id === data.item.id ? data.item : entry
+              )
+            : [...prev.filter((entry) => entry.id !== data.item.id), data.item];
+          return next.sort(
+            (a, b) =>
+              a.category.localeCompare(b.category) ||
+              a.nameEn.localeCompare(b.nameEn)
+          );
+        });
+      }
       await reloadIafKnowledge();
       resetIafForm();
       notify(isEditing ? "Aircraft entry updated." : "Aircraft entry added.");
@@ -1058,14 +1241,20 @@ export function AdminClient({
       notify("Network error while deleting aircraft entry.", true);
     }
   }
-  async function reloadIafOverview() {
-    const res = await fetch("/api/admin/iaf-overview");
-    const data = await res.json();
+  async function reloadIafOverview(): Promise<boolean> {
+    try {
+      const res = await fetch("/api/admin/iaf-overview");
+      const data = await res.json().catch(() => ({}));
 
-    if (res.ok && data.items) {
-      setIafOverviewItems(data.items);
-    } else {
+      if (res.ok && data.items) {
+        setIafOverviewItems(data.items);
+        return true;
+      }
       notify(data.error || "Could not reload Motto & Facts.", true);
+      return false;
+    } catch {
+      notify("Network error while loading Motto & Facts.", true);
+      return false;
     }
   }
 
@@ -1173,18 +1362,20 @@ export function AdminClient({
     }
   }
 
-  async function reloadIafCommands() {
+  async function reloadIafCommands(): Promise<boolean> {
     try {
       const res = await fetch("/api/admin/iaf-commands");
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok && data.items) {
         setIafCommands(data.items);
-      } else {
-        notify(data.error || "Could not reload Military Commands.", true);
+        return true;
       }
+      notify(data.error || "Could not reload IAF Commands.", true);
+      return false;
     } catch {
-      notify("Network error while loading Military Commands.", true);
+      notify("Network error while loading IAF Commands.", true);
+      return false;
     }
   }
 
@@ -1237,20 +1428,20 @@ export function AdminClient({
       const data = await res.json();
 
       if (!res.ok) {
-        notify(data.error || "Could not save Military Command.", true);
+        notify(data.error || "Could not save IAF Command.", true);
         return;
       }
 
       await reloadIafCommands();
       resetIafCommandForm();
-      notify(isEditing ? "Military Command updated." : "Military Command added.");
+      notify(isEditing ? "IAF Command updated." : "IAF Command added.");
     } catch {
-      notify("Network error while saving Military Command.", true);
+      notify("Network error while saving IAF Command.", true);
     }
   }
 
   async function handleDeleteIafCommand(id: string) {
-    if (!window.confirm("Delete this Military Command?")) return;
+    if (!window.confirm("Delete this IAF Command?")) return;
 
     try {
       const res = await fetch(`/api/admin/iaf-commands/${id}`, {
@@ -1261,12 +1452,12 @@ export function AdminClient({
       if (res.ok) {
         setIafCommands((prev) => prev.filter((item) => item.id !== id));
         if (editingIafCommandId === id) resetIafCommandForm();
-        notify("Military Command deleted.");
+        notify("IAF Command deleted.");
       } else {
-        notify(data.error || "Could not delete Military Command.", true);
+        notify(data.error || "Could not delete IAF Command.", true);
       }
     } catch {
-      notify("Network error while deleting Military Command.", true);
+      notify("Network error while deleting IAF Command.", true);
     }
   }
 
@@ -1292,18 +1483,20 @@ export function AdminClient({
     }
   }
 
-  async function reloadIafOperations() {
+  async function reloadIafOperations(): Promise<boolean> {
     try {
       const res = await fetch("/api/admin/iaf-operations");
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok && data.items) {
         setIafOperations(data.items);
-      } else {
-        notify(data.error || "Could not reload IAF Operations.", true);
+        return true;
       }
+      notify(data.error || "Could not reload IAF Operations.", true);
+      return false;
     } catch {
       notify("Network error while loading IAF Operations.", true);
+      return false;
     }
   }
 
@@ -1445,14 +1638,19 @@ export function AdminClient({
     }
   }
 
-  async function reloadIafRanks() {
+  async function reloadIafRanks(): Promise<boolean> {
     try {
       const res = await fetch("/api/admin/iaf-ranks");
-      const data = await res.json();
-      if (res.ok && data.items) setIafRanks(data.items);
-      else notify(data.error || "Could not reload IAF Ranks.", true);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.items) {
+        setIafRanks(data.items);
+        return true;
+      }
+      notify(data.error || "Could not reload IAF Ranks.", true);
+      return false;
     } catch {
       notify("Network error while loading IAF Ranks.", true);
+      return false;
     }
   }
 
@@ -1550,6 +1748,186 @@ export function AdminClient({
       }
     } catch {
       notify("Network error while updating Rank status.", true);
+    }
+  }
+
+  async function reloadIafRoadmap(): Promise<boolean> {
+    try {
+      const res = await fetch("/api/admin/iaf-roadmap");
+      const data = await res.json().catch(() => ({}));
+
+      if (res.ok && data.items) {
+        setIafRoadmapItems(data.items);
+        return true;
+      }
+      notify(data.error || "Could not reload Career Roadmap items.", true);
+      return false;
+    } catch {
+      notify("Network error while loading Career Roadmap items.", true);
+      return false;
+    }
+  }
+
+  function resetIafRoadmapForm() {
+    setEditingIafRoadmapId(null);
+    setIafRoadmapForm({
+      stageEn: "",
+      stageHi: "",
+      descEn: "",
+      descHi: "",
+      eligibility: "",
+      ageCriteria: "",
+      educationQualification: "",
+      selectionProcess: "",
+      preparationGuidance: "",
+      imageUrl: "",
+      sortOrder: 0,
+      isActive: true,
+    });
+  }
+
+  function editIafRoadmap(item: AdminIafRoadmapItem) {
+    setEditingIafRoadmapId(item.id);
+    setIafRoadmapForm({
+      stageEn: item.stageEn,
+      stageHi: item.stageHi,
+      descEn: item.descEn,
+      descHi: item.descHi,
+      eligibility: item.eligibility,
+      ageCriteria: item.ageCriteria,
+      educationQualification: item.educationQualification,
+      selectionProcess: item.selectionProcess,
+      preparationGuidance: item.preparationGuidance,
+      imageUrl: item.imageUrl || "",
+      sortOrder: item.sortOrder,
+      isActive: item.isActive,
+    });
+    setTab("ROADMAP");
+  }
+
+  async function handleRoadmapImageUpload(file: File | null) {
+    if (!file) return;
+    setUploadingRoadmapImage(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/admin/iaf-knowledge/upload-image", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        notify(data.error || "Image upload failed.", true);
+        return;
+      }
+      setIafRoadmapForm((prev) => ({ ...prev, imageUrl: data.url }));
+      notify("Roadmap illustration uploaded.");
+    } catch {
+      notify("Network error while uploading image.", true);
+    } finally {
+      setUploadingRoadmapImage(false);
+    }
+  }
+
+  async function handleSaveIafRoadmap(e: React.FormEvent) {
+    e.preventDefault();
+    const isEditing = Boolean(editingIafRoadmapId);
+
+    try {
+      const res = await fetch(
+        isEditing
+          ? `/api/admin/iaf-roadmap/${editingIafRoadmapId}`
+          : "/api/admin/iaf-roadmap",
+        {
+          method: isEditing ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...iafRoadmapForm,
+            imageUrl: iafRoadmapForm.imageUrl.trim() || null,
+          }),
+        }
+      );
+      const data = await res.json();
+
+      if (!res.ok) {
+        notify(data.error || "Could not save Career Roadmap item.", true);
+        return;
+      }
+
+      await reloadIafRoadmap();
+      resetIafRoadmapForm();
+      notify(isEditing ? "Career Roadmap item updated." : "Career Roadmap item added.");
+    } catch {
+      notify("Network error while saving Career Roadmap item.", true);
+    }
+  }
+
+  async function handleDeleteIafRoadmap(id: string) {
+    if (!window.confirm("Delete this Career Roadmap item?")) return;
+
+    try {
+      const res = await fetch(`/api/admin/iaf-roadmap/${id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+
+      if (res.ok) {
+        setIafRoadmapItems((prev) => prev.filter((item) => item.id !== id));
+        if (editingIafRoadmapId === id) resetIafRoadmapForm();
+        notify("Career Roadmap item deleted.");
+      } else {
+        notify(data.error || "Could not delete Career Roadmap item.", true);
+      }
+    } catch {
+      notify("Network error while deleting Career Roadmap item.", true);
+    }
+  }
+
+  async function handleToggleIafRoadmap(item: AdminIafRoadmapItem) {
+    try {
+      const res = await fetch(`/api/admin/iaf-roadmap/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: !item.isActive }),
+      });
+      const data = await res.json();
+
+      if (res.ok) {
+        setIafRoadmapItems((prev) =>
+          prev.map((entry) => (entry.id === item.id ? data.item : entry))
+        );
+        notify(item.isActive ? "Roadmap item deactivated." : "Roadmap item activated.");
+      } else {
+        notify(data.error || "Could not update Roadmap status.", true);
+      }
+    } catch {
+      notify("Network error while updating Roadmap status.", true);
+    }
+  }
+
+  async function handleAdjustIafRoadmapOrder(
+    item: AdminIafRoadmapItem,
+    delta: number
+  ) {
+    const nextOrder = Math.max(0, Math.min(100000, item.sortOrder + delta));
+    if (nextOrder === item.sortOrder) return;
+
+    try {
+      const res = await fetch(`/api/admin/iaf-roadmap/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sortOrder: nextOrder }),
+      });
+      const data = await res.json();
+
+      if (res.ok) {
+        await reloadIafRoadmap();
+        notify("Display order updated.");
+      } else {
+        notify(data.error || "Could not update display order.", true);
+      }
+    } catch {
+      notify("Network error while updating display order.", true);
     }
   }
 
@@ -1920,6 +2298,12 @@ async function handleExplanationFileSelect(
     return true;
   });
 
+  const totalQuestionPages = Math.max(
+    1,
+    Math.ceil(visibleQuestions.length / 30)
+  );
+  const currentQuestionPage = Math.min(questionPage, totalQuestionPages);
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -1927,25 +2311,33 @@ async function handleExplanationFileSelect(
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300">
             <ShieldCheck className="w-4 h-4" />
-            <span>{t("Mentor Administration Panel", "Î±Ã±Â«Î±Ã‘Ã§Î±Ã±Ã©Î±Ã±Æ’Î±Ã‘Ã¯Î±Ã±â–‘ Î±Ã±Â¬Î±Ã‘Ã¬Î±Ã±â–‘Î±Ã±Â¼Î±Ã±Ã©Î±Ã±ÂºÎ±Ã±Â¿ Î±Ã±Â¬Î±Ã‘ÃªÎ±Ã±Â¿Î±Ã±â–“")}</span>
+            <span>{t("Mentor Administration Panel", "मेंटोर प्रबंधन पैनल")}</span>
           </div>
           <h1 className="text-2xl font-bold mt-1">
-            {t("Manage Question Bank, Mocks & Cadet Settings", "Î±Ã±Â¬Î±Ã‘Ã¬Î±Ã±â–‘Î±Ã±â•¢Î±Ã‘Ã¬Î±Ã±Â¿ Î±Ã±Â¼Î±Ã‘ÃªÎ±Ã±Ã©Î±Ã±Ã², Î±Ã±Â«Î±Ã‘Ã«Î±Ã±Ã² Î±Ã±Æ’Î±Ã‘Ã§Î±Ã±â••Î±Ã‘Ã¬Î±Ã±Æ’ Î±Ã±Ã¶Î±Ã±â–‘ Î±Ã±Ã²Î±Ã‘ÃªÎ±Ã±Ã­Î±Ã‘Ã§Î±Ã±Æ’ Î±Ã±â••Î±Ã‘Ã§Î±Ã±Æ’Î±Ã±â”Î±Ã±Ã©Î±Ã±Ã¹Î±Ã‘Ã¬Î±Ã±â•• Î±Ã±Â¬Î±Ã‘Ã¬Î±Ã±â–‘Î±Ã±Â¼Î±Ã±Ã©Î±Ã±ÂºÎ±Ã±â”Î±Ã±Ã± Î±Ã±Ã²Î±Ã±â–‘Î±Ã‘Ã§Î±Ã±Ã©")}
+            {t("Manage Question Bank, Mocks & Cadet Settings", "प्रश्न बैंक, मॉक टेस्ट और कैडेट सेटिंग्स प्रबंधित करें")}
           </h1>
         </div>
         <div className="flex items-center gap-4 bg-white/10 rounded-xl px-4 py-3 text-xs">
           <div>
-            <div className="text-sky-200">{t("Questions", "Î±Ã±Ã²Î±Ã‘Ã¼Î±Ã±â–“ Î±Ã±Â¬Î±Ã‘Ã¬Î±Ã±â–‘Î±Ã±â•¢Î±Ã‘Ã¬Î±Ã±Â¿")}</div>
-            <div className="text-lg font-bold">{questions.length}</div>
+            <div className="text-sky-200">{t("Questions", "कुल प्रश्न")}</div>
+            <div className="text-lg font-bold">
+              {loadedFlags.QUESTIONS
+                ? questions.length
+                : initialQuestionCount ?? questions.length}
+            </div>
           </div>
           <div className="h-8 w-px bg-white/20" />
           <div>
-            <div className="text-sky-200">{t("Exams", "Î±Ã±Ã²Î±Ã‘Ã¼Î±Ã±â–“ Î±Ã±Â¬Î±Ã±â–‘Î±Ã‘Ã‡Î±Ã±Ã²Î±Ã‘Ã¬Î±Ã±â•–Î±Ã±â•›Î±Ã±Ã…Î±Ã±Ã¼")}</div>
-            <div className="text-lg font-bold">{exams.length}</div>
+            <div className="text-sky-200">{t("Exams", "कुल परीक्षाएँ")}</div>
+            <div className="text-lg font-bold">
+              {loadedFlags.EXAMS
+                ? exams.length
+                : initialExamCount ?? exams.length}
+            </div>
           </div>
           <div className="h-8 w-px bg-white/20" />
           <div>
-            <div className="text-sky-200">{t("Cadet Avg", "Î±Ã±Ã²Î±Ã‘ÃªÎ±Ã±Ã­Î±Ã‘Ã§Î±Ã±Æ’ Î±Ã±Ã¶Î±Ã±â••Î±Ã±Ã±")}</div>
+            <div className="text-sky-200">{t("Cadet Avg", "कैडेट औसत")}</div>
             <div className="text-lg font-bold">{cadetStats?.avgPercentage ?? 0}%</div>
           </div>
         </div>
@@ -1965,114 +2357,100 @@ async function handleExplanationFileSelect(
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-2 bg-white p-2 rounded-xl border border-slate-200">
-        <button
-          type="button"
-          onClick={() => setTab("QUESTIONS")}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold ${
-            tab === "QUESTIONS"
-              ? "bg-[#0B2545] text-white"
-              : "bg-slate-100 text-slate-700"
-          }`}
-        >
-          <BookPlus className="w-4 h-4" />
-          <span>{t("Question Bank", "Î±Ã±Â¬Î±Ã‘Ã¬Î±Ã±â–‘Î±Ã±â•¢Î±Ã‘Ã¬Î±Ã±Â¿ Î±Ã±Â¼Î±Ã‘ÃªÎ±Ã±Ã©Î±Ã±Ã²")}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("EXAMS")}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold ${
-            tab === "EXAMS"
-              ? "bg-[#0B2545] text-white"
-              : "bg-slate-100 text-slate-700"
-          }`}
-        >
-          <Calendar className="w-4 h-4" />
-          <span>{t("Tests & Sunday Mocks", "Î±Ã±Â¬Î±Ã±â–‘Î±Ã‘Ã‡Î±Ã±Ã²Î±Ã‘Ã¬Î±Ã±â•–Î±Ã±â•› Î±Ã±â•¡ Î±Ã±Â«Î±Ã‘Ã«Î±Ã±Ã² Î±Ã±Â¼Î±Ã±â”Î±Ã±â–“Î±Ã‘Ã¬Î±Ã±Ã­Î±Ã±â–‘")}</span>
-        </button>
-
-        {userRole === "OWNER" && (
-          <button
-            type="button"
-            onClick={() => setTab("AIRCRAFT")}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold ${
-              tab === "AIRCRAFT"
-                ? "bg-[#0B2545] text-white"
-                : "bg-slate-100 text-slate-700"
-            }`}
-          >
-            <ImageIcon className="w-4 h-4" />
-            <span>{t("Aircraft & Missiles", "à¤µà¤¿à¤®à¤¾à¤¨ à¤”à¤° à¤®à¤¿à¤¸à¤¾à¤‡à¤²")}</span>
-          </button>
-        )}
-        {userRole === "OWNER" && (
-          <button
-            type="button"
-            onClick={() => setTab("MOTTO")}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold ${
-              tab === "MOTTO"
-                ? "bg-[#0B2545] text-white"
-                : "bg-slate-100 text-slate-700"
-            }`}
-          >
-            <Flag className="w-4 h-4" />
-            <span>Motto & Facts</span>
-          </button>
-        )}        {userRole === "OWNER" && (
-          <button
-            type="button"
-            onClick={() => setTab("COMMANDS")}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold ${
-              tab === "COMMANDS"
-                ? "bg-[#0B2545] text-white"
-                : "bg-slate-100 text-slate-700"
-            }`}
-          >
-            <Flag className="w-4 h-4" />
-            <span>Military Commands</span>
-          </button>
-        )}
-        {userRole === "OWNER" && (
-          <button
-            type="button"
-            onClick={() => setTab("OPERATIONS")}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold ${
-              tab === "OPERATIONS"
-                ? "bg-[#0B2545] text-white"
-                : "bg-slate-100 text-slate-700"
-            }`}
-          >
-            <Flag className="w-4 h-4" />
-            <span>Military Operations</span>
-          </button>
-        )}
-        {userRole === "OWNER" && (
-          <button
-            type="button"
-            onClick={() => setTab("RANKS")}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold ${
-              tab === "RANKS"
-                ? "bg-[#0B2545] text-white"
-                : "bg-slate-100 text-slate-700"
-            }`}
-          >
-            <Flag className="w-4 h-4" />
-            <span>IAF Ranks</span>
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => setTab("SETTINGS")}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold ${
-            tab === "SETTINGS"
-              ? "bg-[#0B2545] text-white"
-              : "bg-slate-100 text-slate-700"
-          }`}
-        >
-          <Settings className="w-4 h-4" />
-          <span>{t("Cadet Settings", "Î±Ã±Ã²Î±Ã‘ÃªÎ±Ã±Ã­Î±Ã‘Ã§Î±Ã±Æ’ Î±Ã±â••Î±Ã‘Ã§Î±Ã±Æ’Î±Ã±â”Î±Ã±Ã©Î±Ã±Ã¹Î±Ã‘Ã¬Î±Ã±â••")}</span>
-        </button>
-
+        {(
+          [
+            {
+              key: "QUESTIONS",
+              en: "Question Bank",
+              hi: "प्रश्न बैंक",
+              icon: BookPlus,
+              visible: true,
+            },
+            {
+              key: "EXAMS",
+              en: "Tests & Sunday Mocks",
+              hi: "परीक्षा व मॉक बिल्डर",
+              icon: Calendar,
+              visible: true,
+            },
+            {
+              key: "MOTTO",
+              en: "Motto & Facts",
+              hi: "आदर्श वाक्य एवं तथ्य",
+              icon: Flag,
+              visible: userRole === "OWNER",
+            },
+            {
+              key: "COMMANDS",
+              en: "IAF Commands",
+              hi: "वायु सेना कमान",
+              icon: Flag,
+              visible: userRole === "OWNER",
+            },
+            {
+              key: "AIRCRAFT",
+              en: "Aircraft & Missiles",
+              hi: "विमान और मिसाइल",
+              icon: ImageIcon,
+              visible: userRole === "OWNER",
+            },
+            {
+              key: "RANKS",
+              en: "IAF Ranks",
+              hi: "वायु सेना रैंक",
+              icon: Flag,
+              visible: userRole === "OWNER",
+            },
+            {
+              key: "OPERATIONS",
+              en: "Military Operations",
+              hi: "सैन्य अभियान",
+              icon: Flag,
+              visible: userRole === "OWNER",
+            },
+            {
+              key: "ROADMAP",
+              en: "Career Roadmap",
+              hi: "करियर मार्ग",
+              icon: Target,
+              visible: userRole === "OWNER",
+            },
+            {
+              key: "SETTINGS",
+              en: "Cadet Settings",
+              hi: "कैडेट सेटिंग्स",
+              icon: Settings,
+              visible: true,
+            },
+          ] as const
+        )
+          .filter((item) => item.visible)
+          .map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setTab(item.key)}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold ${
+                  tab === item.key
+                    ? "bg-[#0B2545] text-white"
+                    : "bg-slate-100 text-slate-700"
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{t(item.en, item.hi)}</span>
+              </button>
+            );
+          })}
       </div>
+
+      {loadingTab === tab && (
+        <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-xs font-semibold flex items-center gap-2">
+          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+          <span>{t("Loading section data...", "डेटा लोड हो रहा है...")}</span>
+        </div>
+      )}
 
       {/* QUESTIONS TAB */}
       {tab === "QUESTIONS" && (
@@ -2085,7 +2463,7 @@ async function handleExplanationFileSelect(
             >
               <h2 className="font-bold text-slate-900 flex items-center gap-2">
                 <Plus className="w-4 h-4 text-sky-600" />
-                <span>{t("Add Bilingual MCQ", "Î±Ã±Â¿Î±Ã±Â»Î±Ã±â•› Î±Ã±ÂªÎ±Ã‘Ã¬Î±Ã±â•¡Î±Ã±â”Î±Ã±Â¡Î±Ã±â•›Î±Ã±â•–Î±Ã‘Ã‡ Î±Ã±Â¬Î±Ã‘Ã¬Î±Ã±â–‘Î±Ã±â•¢Î±Ã‘Ã¬Î±Ã±Â¿ Î±Ã±Â£Î±Ã‘Ã¯Î±Ã±Ã­Î±Ã±â•Î±Ã‘Ã§Î±Ã±Ã©")}</span>
+                <span>{t("Add Bilingual MCQ", "नया द्विभाषी प्रश्न जोड़ें")}</span>
               </h2>
 
               <div className="grid grid-cols-2 gap-2.5">
@@ -2107,9 +2485,9 @@ async function handleExplanationFileSelect(
                   }
                   className="border border-slate-300 rounded-lg px-2.5 py-2 text-xs"
                 >
-                  <option value="LEVEL_1">Level 1 Â· Foundation</option>
-                  <option value="LEVEL_2">Level 2 Â· Intermediate</option>
-                  <option value="LEVEL_3">Level 3 Â· Advanced</option>
+                  <option value="LEVEL_1">Level 1 · Foundation</option>
+                  <option value="LEVEL_2">Level 2 · Intermediate</option>
+                  <option value="LEVEL_3">Level 3 · Advanced</option>
                 </select>
               </div>
 
@@ -2149,7 +2527,7 @@ async function handleExplanationFileSelect(
               />
               <textarea
                 rows={2}
-                placeholder="à¤ªà¥à¤°à¤¶à¥à¤¨ (à¤¹à¤¿à¤¨à¥à¤¦à¥€ - à¤µà¥ˆà¤•à¤²à¥à¤ªà¤¿à¤•)"
+                placeholder="प्रश्न (हिन्दी - वैकल्पिक)"
                 value={qForm.questionHi}
                 onChange={(e) =>
                   setQForm({ ...qForm, questionHi: e.target.value })
@@ -2166,7 +2544,7 @@ async function handleExplanationFileSelect(
                   className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
                 />
                 <input
-                  placeholder="à¤µà¤¿à¤•à¤²à¥à¤ª A (à¤¹à¤¿à¤¨à¥à¤¦à¥€)"
+                  placeholder="विकल्प A (हिन्दी)"
                   value={qForm.optHi0}
                   onChange={(e) => setQForm({ ...qForm, optHi0: e.target.value })}
                   className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
@@ -2179,7 +2557,7 @@ async function handleExplanationFileSelect(
                   className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
                 />
                 <input
-                  placeholder="à¤µà¤¿à¤•à¤²à¥à¤ª B (à¤¹à¤¿à¤¨à¥à¤¦à¥€)"
+                  placeholder="विकल्प B (हिन्दी)"
                   value={qForm.optHi1}
                   onChange={(e) => setQForm({ ...qForm, optHi1: e.target.value })}
                   className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
@@ -2192,7 +2570,7 @@ async function handleExplanationFileSelect(
                   className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
                 />
                 <input
-                  placeholder="à¤µà¤¿à¤•à¤²à¥à¤ª C (à¤¹à¤¿à¤¨à¥à¤¦à¥€)"
+                  placeholder="विकल्प C (हिन्दी)"
                   value={qForm.optHi2}
                   onChange={(e) => setQForm({ ...qForm, optHi2: e.target.value })}
                   className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
@@ -2205,7 +2583,7 @@ async function handleExplanationFileSelect(
                   className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
                 />
                 <input
-                  placeholder="à¤µà¤¿à¤•à¤²à¥à¤ª D (à¤¹à¤¿à¤¨à¥à¤¦à¥€)"
+                  placeholder="विकल्प D (हिन्दी)"
                   value={qForm.optHi3}
                   onChange={(e) => setQForm({ ...qForm, optHi3: e.target.value })}
                   className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
@@ -2239,7 +2617,7 @@ async function handleExplanationFileSelect(
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs"
               />
               <input
-                placeholder="à¤µà¥à¤¯à¤¾à¤–à¥à¤¯à¤¾ (à¤¹à¤¿à¤¨à¥à¤¦à¥€)"
+                placeholder="व्याख्या (हिन्दी)"
                 value={qForm.explanationHi}
                 onChange={(e) =>
                   setQForm({ ...qForm, explanationHi: e.target.value })
@@ -2262,7 +2640,7 @@ async function handleExplanationFileSelect(
                 type="submit"
                 className="w-full py-2.5 rounded-lg bg-[#0B2545] hover:bg-[#133B6E] text-white text-xs font-semibold"
               >
-                {t("Save Question", "Î±Ã±Â¬Î±Ã‘Ã¬Î±Ã±â–‘Î±Ã±â•¢Î±Ã‘Ã¬Î±Ã±Â¿ Î±Ã±â••Î±Ã±â•£Î±Ã‘Ã§Î±Ã±Â£Î±Ã‘Ã§Î±Ã±Ã©")}
+                {t("Save Question", "प्रश्न सहेजें")}
               </button>
             </form>
 
@@ -2271,7 +2649,7 @@ async function handleExplanationFileSelect(
               <div className="flex items-center justify-between">
                 <h2 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                   <FileJson className="w-4 h-4 text-sky-600" />
-                  <span>{t("Bulk Import (JSON)", "Î±Ã±Â¼Î±Ã±â–“Î±Ã‘Ã¬Î±Ã±Ã² Î±Ã±Â¬Î±Ã‘Ã¬Î±Ã±â–‘Î±Ã±â•¢Î±Ã‘Ã¬Î±Ã±Â¿ Î±Ã±Ã Î±Ã±Â¬Î±Ã±â–“Î±Ã‘Ã¯Î±Ã±Ã­ (JSON)")}</span>
+                  <span>{t("Bulk Import (JSON)", "बल्क प्रश्न अपलोड (JSON)")}</span>
                 </h2>
                 <button
                   type="button"
@@ -2293,7 +2671,7 @@ async function handleExplanationFileSelect(
                 onClick={handleBulkImport}
                 className="w-full py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold"
               >
-                {t("Import Questions", "Î±Ã±Â¬Î±Ã‘Ã¬Î±Ã±â–‘Î±Ã±â•¢Î±Ã‘Ã¬Î±Ã±Â¿ Î±Ã±Ã§Î±Ã±Â«Î±Ã‘Ã¬Î±Ã±Â¬Î±Ã‘Ã¯Î±Ã±â–‘Î±Ã‘Ã¬Î±Ã±Æ’ Î±Ã±Ã²Î±Ã±â–‘Î±Ã‘Ã§Î±Ã±Ã©")}
+                {t("Import Questions", "प्रश्न इम्पोर्ट करें")}
               </button>
             </div>
           </div>
@@ -2302,19 +2680,25 @@ async function handleExplanationFileSelect(
           <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-bold text-slate-900 text-base">
-                {t("Question Bank", "Î±Ã±Â¬Î±Ã‘Ã¬Î±Ã±â–‘Î±Ã±â•¢Î±Ã‘Ã¬Î±Ã±Â¿ Î±Ã±â••Î±Ã±Ã©Î±Ã±Ã¹Î±Ã‘Ã¬Î±Ã±â–‘Î±Ã±â•£")} ({visibleQuestions.length})
+                {t("Question Bank", "प्रश्न संग्रह")} ({visibleQuestions.length})
               </h2>
               <div className="flex items-center gap-2">
                 <input
                   type="text"
-                  placeholder={t("Search topic/text...", "Î±Ã±Ã»Î±Ã‘Ã¯Î±Ã±Â£Î±Ã‘Ã§Î±Ã±Ã©...")}
+                  placeholder={t("Search topic/text...", "खोजें...")}
                   value={searchQ}
-                  onChange={(e) => setSearchQ(e.target.value)}
+                  onChange={(e) => {
+                    setSearchQ(e.target.value);
+                    setQuestionPage(1);
+                  }}
                   className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs"
                 />
                 <select
                   value={filterSubject}
-                  onChange={(e) => setFilterSubject(e.target.value)}
+                  onChange={(e) => {
+                    setFilterSubject(e.target.value);
+                    setQuestionPage(1);
+                  }}
                   className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
                 >
                   <option value="ALL">All Subjects</option>
@@ -2328,7 +2712,9 @@ async function handleExplanationFileSelect(
             </div>
 
             <div className="space-y-2.5 max-h-[700px] overflow-y-auto pr-1">
-              {visibleQuestions.map((q) => {
+              {visibleQuestions
+                .slice((currentQuestionPage - 1) * 30, currentQuestionPage * 30)
+                .map((q) => {
                 const sMeta = SUBJECTS[q.subject as SubjectCode];
                 const dMeta = DIFFICULTIES[q.difficulty as DifficultyCode];
                 return (
@@ -2387,6 +2773,42 @@ async function handleExplanationFileSelect(
                 );
               })}
             </div>
+            {visibleQuestions.length > 30 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 mt-3 border-t border-slate-100 text-xs text-slate-600">
+                <span>
+                  Showing {(currentQuestionPage - 1) * 30 + 1}–
+                  {Math.min(currentQuestionPage * 30, visibleQuestions.length)} of{" "}
+                  {visibleQuestions.length}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={currentQuestionPage <= 1}
+                    onClick={() =>
+                      setQuestionPage(Math.max(1, currentQuestionPage - 1))
+                    }
+                    className="px-3 py-1 rounded-lg border border-slate-300 font-semibold disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  <span>
+                    Page {currentQuestionPage} of {totalQuestionPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={currentQuestionPage >= totalQuestionPages}
+                    onClick={() =>
+                      setQuestionPage(
+                        Math.min(totalQuestionPages, currentQuestionPage + 1)
+                      )
+                    }
+                    className="px-3 py-1 rounded-lg border border-slate-300 font-semibold disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -2399,12 +2821,12 @@ async function handleExplanationFileSelect(
             className="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-5 space-y-3 h-fit"
           >
             <h2 className="font-bold text-slate-900">
-              {t("Create Configurable Exam / Mock", "à¤•à¥‰à¤¨à¥à¤«à¤¼à¤¿à¤—à¤° à¤•à¤°à¤¨à¥‡ à¤¯à¥‹à¤—à¥à¤¯ à¤ªà¤°à¥€à¤•à¥à¤·à¤¾ / à¤®à¥‰à¤• à¤¬à¤¨à¤¾à¤à¤")}
+              {t("Create Configurable Exam / Mock", "कॉन्फ़िगर करने योग्य परीक्षा / मॉक बनाएँ")}
             </h2>
             <p className="text-xs text-slate-500">
               {t(
-                "Configure positive/negative marking and exam track (Foundation 6â€“12, NDA, Agniveer Vayu, AFCAT).",
-                "à¤¸à¤•à¤¾à¤°à¤¾à¤¤à¥à¤®à¤• à¤”à¤° à¤¨à¤•à¤¾à¤°à¤¾à¤¤à¥à¤®à¤• à¤…à¤‚à¤• à¤¨à¤¿à¤°à¥à¤§à¤¾à¤°à¤£ (+1 / 0 Î±Ã±Â»Î±Ã±â•› Î±Ã±Â¿Î±Ã±Ã²Î±Ã±â•›Î±Ã±â–‘Î±Ã±â•›Î±Ã±Ã±Î±Ã‘Ã¬Î±Ã±Â«Î±Ã±Ã² Î±Ã±Ã Î±Ã±Ã©Î±Ã±Ã²Î±Ã±Â¿) Î±Ã±Ã¶Î±Ã±â–‘ Î±Ã±Â¬Î±Ã±â–‘Î±Ã‘Ã‡Î±Ã±Ã²Î±Ã‘Ã¬Î±Ã±â•–Î±Ã±â•› Î±Ã±â••Î±Ã‘Ã¬Î±Ã±Ã±Î±Ã±â–‘ Î±Ã±ÃœÎ±Ã‘Ã¼Î±Ã±Â¿Î±Ã‘Ã§Î±Ã±Ã©Î±Ã‘Ã±"
+                "Configure positive/negative marking and exam track (Foundation 6–12, NDA, Agniveer Vayu, AFCAT).",
+                "सकारात्मक और नकारात्मक अंक निर्धारण (+1 / 0 या नकारात्मक अंकन) और परीक्षा स्तर चुनें।"
               )}
             </p>
 
@@ -2416,7 +2838,7 @@ async function handleExplanationFileSelect(
               className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs"
             />
             <input
-              placeholder="à¤ªà¤°à¥€à¤•à¥à¤·à¤¾ à¤•à¤¾ à¤¶à¥€à¤°à¥à¤·à¤• (à¤¹à¤¿à¤¨à¥à¤¦à¥€)"
+              placeholder="परीक्षा का शीर्षक (हिन्दी)"
               value={eForm.titleHi}
               onChange={(e) => setEForm({ ...eForm, titleHi: e.target.value })}
               className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs"
@@ -2476,7 +2898,7 @@ async function handleExplanationFileSelect(
                 <div className="text-[11px] text-slate-600 flex items-center font-medium">
                   {t(
                     `Selected Subjects (${eForm.selectedSubjects.length})`,
-                    `à¤šà¤¯à¤¨à¤¿à¤¤ à¤µà¤¿à¤·à¤¯ (${eForm.selectedSubjects.length})`
+                    `चयनित विषय (${eForm.selectedSubjects.length})`
                   )}
                 </div>
               )}
@@ -2488,10 +2910,10 @@ async function handleExplanationFileSelect(
                 }
                 className="border border-slate-300 rounded-lg px-2.5 py-2 text-xs"
               >
-                <option value="PROGRESSIVE">Progressive (L1 â†’ L3)</option>
-                <option value="LEVEL_1">Level 1 Â· Foundation</option>
-                <option value="LEVEL_2">Level 2 Â· Intermediate</option>
-                <option value="LEVEL_3">Level 3 Â· Advanced</option>
+                <option value="PROGRESSIVE">Progressive (L1 → L3)</option>
+                <option value="LEVEL_1">Level 1 · Foundation</option>
+                <option value="LEVEL_2">Level 2 · Intermediate</option>
+                <option value="LEVEL_3">Level 3 · Advanced</option>
               </select>
             </div>
 
@@ -2500,7 +2922,7 @@ async function handleExplanationFileSelect(
                 <div className="text-[11px] font-semibold text-slate-700">
                   {t(
                     "Include Subjects (check Hindi to include Hindi MCQs):",
-                    "à¤¶à¤¾à¤®à¤¿à¤² à¤•à¤¿à¤ à¤œà¤¾à¤¨à¥‡ à¤µà¤¾à¤²à¥‡ à¤µà¤¿à¤·à¤¯ Î±Ã±ÃœÎ±Ã‘Ã¼Î±Ã±Â¿Î±Ã‘Ã§Î±Ã±Ã© (Î±Ã±â•£Î±Ã±â”Î±Ã±Ã©Î±Ã±ÂªÎ±Ã‘Ã‡ Î±Ã±Â¬Î±Ã‘Ã¬Î±Ã±â–‘Î±Ã±â•¢Î±Ã‘Ã¬Î±Ã±Â¿ Î±Ã±â•¢Î±Ã±â•›Î±Ã±Â«Î±Ã±â”Î±Ã±â–“ Î±Ã±Ã²Î±Ã±â–‘Î±Ã±Â¿Î±Ã‘Ã§ Î±Ã±â•£Î±Ã‘Ã§Î±Ã±Ã±Î±Ã‘Ã¼ Î±Ã±â•£Î±Ã±â”Î±Ã±Ã©Î±Ã±ÂªÎ±Ã‘Ã‡ Î±Ã±ÃœÎ±Ã‘Ã¼Î±Ã±Â¿Î±Ã‘Ã§Î±Ã±Ã©):"
+                    "शामिल किए जाने वाले विषय चुनें (हिंदी प्रश्न शामिल करने हेतु हिंदी चुनें):"
                   )}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -2517,7 +2939,7 @@ async function handleExplanationFileSelect(
                             : "bg-white text-slate-600 border-slate-300"
                         }`}
                       >
-                        {checked ? "âœ“ " : ""}
+                        {checked ? "✓ " : ""}
                         {s.shortEn} ({s.shortHi})
                       </button>
                     );
@@ -2608,14 +3030,14 @@ async function handleExplanationFileSelect(
               type="submit"
               className="w-full py-2.5 rounded-lg bg-[#0B2545] hover:bg-[#133B6E] text-white text-xs font-semibold"
             >
-              {t("Build & Publish Exam", "Î±Ã±Â¬Î±Ã±â–‘Î±Ã‘Ã‡Î±Ã±Ã²Î±Ã‘Ã¬Î±Ã±â•–Î±Ã±â•› Î±Ã±Â¼Î±Ã±Â¿Î±Ã±â•›Î±Ã±Ã…Î±Ã±Ã© Î±Ã±â•¡ Î±Ã±Â¬Î±Ã‘Ã¬Î±Ã±â–‘Î±Ã±Ã²Î±Ã±â•›Î±Ã±â•¢Î±Ã±â”Î±Ã±Ã± Î±Ã±Ã²Î±Ã±â–‘Î±Ã‘Ã§Î±Ã±Ã©")}
+              {t("Build & Publish Exam", "परीक्षा बनाएं व प्रकाशित करें")}
             </button>
           </form>
 
           {/* Existing Exams */}
           <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-5 space-y-3">
             <h2 className="font-bold text-slate-900">
-              {t("Configured Examinations", "à¤•à¥‰à¤¨à¥à¤«à¤¼à¤¿à¤—à¤° à¤•à¥€ à¤—à¤ˆ à¤ªà¤°à¥€à¤•à¥à¤·à¤¾à¤à¤")} ({exams.length})
+              {t("Configured Examinations", "कॉन्फ़िगर की गई परीक्षाएँ")} ({exams.length})
             </h2>
             {!isProductionRuntime && (
               <button
@@ -2644,7 +3066,7 @@ async function handleExplanationFileSelect(
                           ex.examTrack}
                       </span>
                       <span className="text-slate-500">
-                        Â· {ex.questionCount} Qs Â· {ex.durationMinutes}m Â· +
+                        · {ex.questionCount} Qs · {ex.durationMinutes}m · +
                         {ex.marksPerCorrect}/-{ex.negativeMarks}
                       </span>
                     </div>
@@ -2652,7 +3074,7 @@ async function handleExplanationFileSelect(
                       {ex.titleEn}
                     </div>
                     <div className="text-xs text-slate-500">
-                      {ex.scheduledDate ? `Scheduled: ${ex.scheduledDate} Â· ` : ""}
+                      {ex.scheduledDate ? `Scheduled: ${ex.scheduledDate} · ` : ""}
                       Attempts: {ex.attemptCount}
                     </div>
 
@@ -2838,7 +3260,7 @@ async function handleExplanationFileSelect(
                   value={iafForm.nameHi}
                   onChange={(e) => setIafForm({ ...iafForm, nameHi: e.target.value })}
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                  placeholder="à¤µà¤¿à¤®à¤¾à¤¨ à¤•à¤¾ à¤¨à¤¾à¤®"
+                  placeholder="विमान का नाम"
                 />
               </div>
             </div>
@@ -2865,7 +3287,7 @@ async function handleExplanationFileSelect(
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">à¤­à¥‚à¤®à¤¿à¤•à¤¾ / à¤µà¤¿à¤µà¤°à¤£ (Hindi)</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">भूमिका / विवरण (Hindi)</label>
               <textarea
                 required
                 rows={2}
@@ -2886,7 +3308,7 @@ async function handleExplanationFileSelect(
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">à¤®à¥à¤–à¥à¤¯ à¤œà¤¾à¤¨à¤•à¤¾à¤°à¥€ (Hindi)</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">मुख्य जानकारी (Hindi)</label>
               <textarea
                 rows={2}
                 value={iafForm.factHi}
@@ -2901,9 +3323,9 @@ async function handleExplanationFileSelect(
                 title: "A. Basic Information",
                 fields: [
                   { key: "officialNameEn", label: "Full Official Name (English)" },
-                  { key: "officialNameHi", label: "à¤ªà¥‚à¤°à¤¾ à¤†à¤§à¤¿à¤•à¤¾à¤°à¤¿à¤• à¤¨à¤¾à¤® (Hindi)" },
+                  { key: "officialNameHi", label: "पूरा आधिकारिक नाम (Hindi)" },
                   { key: "manufacturerEn", label: "Manufacturer (English)" },
-                  { key: "manufacturerHi", label: "à¤¨à¤¿à¤°à¥à¤®à¤¾à¤¤à¤¾ (Hindi)" },
+                  { key: "manufacturerHi", label: "निर्माता (Hindi)" },
                   { key: "firstFlight", label: "First Flight" },
                   { key: "iafInduction", label: "Induction into IAF" },
                   { key: "aircraftGeneration", label: "Aircraft Generation" },
@@ -2940,42 +3362,42 @@ async function handleExplanationFileSelect(
                   { key: "cockpitTechnology", label: "Cockpit Technology" },
                   { key: "flightControlSystem", label: "Flight Control System" },
                   { key: "specialTechnologiesEn", label: "Special Technologies (English)", multiline: true },
-                  { key: "specialTechnologiesHi", label: "à¤µà¤¿à¤¶à¥‡à¤· à¤¤à¤•à¤¨à¥€à¤• (Hindi)", multiline: true },
+                  { key: "specialTechnologiesHi", label: "विशेष तकनीक (Hindi)", multiline: true },
                 ],
               },
               {
                 title: "E. History & Development",
                 fields: [
                   { key: "developmentHistoryEn", label: "Development History (English)", multiline: true },
-                  { key: "developmentHistoryHi", label: "à¤µà¤¿à¤•à¤¾à¤¸ à¤•à¤¾ à¤‡à¤¤à¤¿à¤¹à¤¾à¤¸ (Hindi)", multiline: true },
+                  { key: "developmentHistoryHi", label: "विकास का इतिहास (Hindi)", multiline: true },
                   { key: "firstFlightDetailsEn", label: "First Flight Details (English)", multiline: true },
-                  { key: "firstFlightDetailsHi", label: "à¤ªà¤¹à¤²à¥€ à¤‰à¤¡à¤¼à¤¾à¤¨ à¤•à¤¾ à¤µà¤¿à¤µà¤°à¤£ (Hindi)", multiline: true },
+                  { key: "firstFlightDetailsHi", label: "पहली उड़ान का विवरण (Hindi)", multiline: true },
                   { key: "developmentCountry", label: "Development Country" },
                   { key: "indianServiceHistoryEn", label: "Indian Service History (English)", multiline: true },
-                  { key: "indianServiceHistoryHi", label: "à¤­à¤¾à¤°à¤¤à¥€à¤¯ à¤¸à¥‡à¤µà¤¾ à¤•à¤¾ à¤‡à¤¤à¤¿à¤¹à¤¾à¤¸ (Hindi)", multiline: true },
+                  { key: "indianServiceHistoryHi", label: "भारतीय सेवा का इतिहास (Hindi)", multiline: true },
                   { key: "manufacturingInIndiaEn", label: "Manufacturing in India (English)", multiline: true },
-                  { key: "manufacturingInIndiaHi", label: "à¤­à¤¾à¤°à¤¤ à¤®à¥‡à¤‚ à¤¨à¤¿à¤°à¥à¤®à¤¾à¤£ (Hindi)", multiline: true },
+                  { key: "manufacturingInIndiaHi", label: "भारत में निर्माण (Hindi)", multiline: true },
                 ],
               },
               {
                 title: "F. Indian Air Force Information",
                 fields: [
                   { key: "iafRoleEn", label: "Role in IAF (English)", multiline: true },
-                  { key: "iafRoleHi", label: "IAF à¤®à¥‡à¤‚ à¤­à¥‚à¤®à¤¿à¤•à¤¾ (Hindi)", multiline: true },
+                  { key: "iafRoleHi", label: "IAF में भूमिका (Hindi)", multiline: true },
                   { key: "iafIntroductionYear", label: "IAF Introduction Year" },
                   { key: "indianManufacturerEn", label: "Indian Manufacturer (English)" },
-                  { key: "indianManufacturerHi", label: "à¤­à¤¾à¤°à¤¤à¥€à¤¯ à¤¨à¤¿à¤°à¥à¤®à¤¾à¤¤à¤¾ (Hindi)" },
+                  { key: "indianManufacturerHi", label: "भारतीय निर्माता (Hindi)" },
                   { key: "indigenousComponentsEn", label: "Indigenous Components (English)", multiline: true },
-                  { key: "indigenousComponentsHi", label: "à¤¸à¥à¤µà¤¦à¥‡à¤¶à¥€ à¤˜à¤Ÿà¤• (Hindi)", multiline: true },
+                  { key: "indigenousComponentsHi", label: "स्वदेशी घटक (Hindi)", multiline: true },
                   { key: "importantFactsEn", label: "Important Facts (English)", multiline: true },
-                  { key: "importantFactsHi", label: "à¤®à¤¹à¤¤à¥à¤µà¤ªà¥‚à¤°à¥à¤£ à¤¤à¤¥à¥à¤¯ (Hindi)", multiline: true },
+                  { key: "importantFactsHi", label: "महत्वपूर्ण तथ्य (Hindi)", multiline: true },
                 ],
               },
               {
-                title: "G. Armament & Weapons Systems â€” General Overview",
+                title: "G. Armament & Weapons Systems — General Overview",
                 fields: [
                   { key: "armamentOverviewEn", label: "General Educational Overview (English)", multiline: true },
-                  { key: "armamentOverviewHi", label: "à¤¸à¤¾à¤®à¤¾à¤¨à¥à¤¯ à¤¶à¥ˆà¤•à¥à¤·à¤¿à¤• à¤ªà¤°à¤¿à¤šà¤¯ (Hindi)", multiline: true },
+                  { key: "armamentOverviewHi", label: "सामान्य शैक्षिक परिचय (Hindi)", multiline: true },
                 ],
               },
             ].map((section) => (
@@ -3243,7 +3665,7 @@ async function handleExplanationFileSelect(
                     <div className="flex-1 min-w-0">
                       <h3 className="font-bold text-slate-900">{item.nameEn}</h3>
                       <p className="text-sm text-slate-600">{item.nameHi}</p>
-                      <p className="text-xs text-sky-700 mt-1">{item.category} Â· {item.origin || "Origin not specified"}</p>
+                      <p className="text-xs text-sky-700 mt-1">{item.category} · {item.origin || "Origin not specified"}</p>
                     </div>
 
                     <div className="flex gap-2">
@@ -3347,7 +3769,7 @@ async function handleExplanationFileSelect(
                 value={overviewForm.titleHi}
                 onChange={(e) => setOverviewForm({ ...overviewForm, titleHi: e.target.value })}
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                placeholder="à¤†à¤§à¤¿à¤•à¤¾à¤°à¤¿à¤• à¤†à¤¦à¤°à¥à¤¶ à¤µà¤¾à¤•à¥à¤¯"
+                placeholder="आधिकारिक आदर्श वाक्य"
               />
             </div>
 
@@ -3375,7 +3797,7 @@ async function handleExplanationFileSelect(
                 value={overviewForm.contentHi}
                 onChange={(e) => setOverviewForm({ ...overviewForm, contentHi: e.target.value })}
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                placeholder="à¤¹à¤¿à¤‚à¤¦à¥€ à¤®à¥‡à¤‚ à¤œà¤¾à¤¨à¤•à¤¾à¤°à¥€ à¤²à¤¿à¤–à¥‡à¤‚..."
+                placeholder="हिंदी में जानकारी लिखें..."
               />
             </div>
 
@@ -3388,7 +3810,7 @@ async function handleExplanationFileSelect(
                 value={overviewForm.sanskritText}
                 onChange={(e) => setOverviewForm({ ...overviewForm, sanskritText: e.target.value })}
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                placeholder="à¤¨à¤­à¤ƒ à¤¸à¥à¤ªà¥ƒà¤¶à¤‚ à¤¦à¥€à¤ªà¥à¤¤à¤®à¥"
+                placeholder="नभः स्पृशं दीप्तम्"
               />
             </div>
 
@@ -3500,7 +3922,7 @@ async function handleExplanationFileSelect(
           </div>
         </div>
       )}
-      {/* MILITARY COMMANDS TAB - OWNER ONLY */}
+      {/* IAF COMMANDS TAB - OWNER ONLY */}
       {userRole === "OWNER" && tab === "COMMANDS" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <form
@@ -3509,7 +3931,7 @@ async function handleExplanationFileSelect(
           >
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-slate-900">
-                {editingIafCommandId ? "Edit Military Command" : "Add Military Command"}
+                {editingIafCommandId ? "Edit IAF Command" : "Add IAF Command"}
               </h2>
               {editingIafCommandId && (
                 <button
@@ -3612,7 +4034,7 @@ async function handleExplanationFileSelect(
                   isActive: e.target.checked,
                 })}
               />
-              Active â€” visible in IAF Awareness Hub
+              Active — visible in IAF Awareness Hub
             </label>
 
             <button
@@ -3626,7 +4048,7 @@ async function handleExplanationFileSelect(
           <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-5">
             <div className="flex items-center justify-between gap-3 mb-4">
               <h2 className="font-bold text-slate-900">
-                Existing Military Commands ({iafCommands.length})
+                Existing IAF Commands ({iafCommands.length})
               </h2>
               <button
                 type="button"
@@ -3638,7 +4060,7 @@ async function handleExplanationFileSelect(
             </div>
 
             {iafCommands.length === 0 ? (
-              <p className="text-sm text-slate-500">No Military Commands found.</p>
+              <p className="text-sm text-slate-500">No IAF Commands found.</p>
             ) : (
               <div className="space-y-3">
                 {iafCommands.map((item) => (
@@ -3859,7 +4281,7 @@ async function handleExplanationFileSelect(
                 onChange={(value) => setIafOperationForm((prev) => ({ ...prev, factsJson: value }))}
                 fields={[
                   { key: "factEn", label: "Fact (English)", multiline: true },
-                  { key: "factHi", label: "???? (Hindi)", multiline: true },
+                  { key: "factHi", label: "तथ्य (Hindi)", multiline: true },
                 ]}
               />
 
@@ -3870,7 +4292,7 @@ async function handleExplanationFileSelect(
                 fields={[
                   { key: "date", label: "Date / Year", placeholder: "Example: 1986" },
                   { key: "eventEn", label: "Event (English)", multiline: true },
-                  { key: "eventHi", label: "???? (Hindi)", multiline: true },
+                  { key: "eventHi", label: "घटना (Hindi)", multiline: true },
                 ]}
               />
 
@@ -3880,11 +4302,11 @@ async function handleExplanationFileSelect(
                 onChange={(value) => setIafOperationForm((prev) => ({ ...prev, heroesJson: value }))}
                 fields={[
                   { key: "nameEn", label: "Name (English)" },
-                  { key: "nameHi", label: "??? (Hindi)" },
+                  { key: "nameHi", label: "नाम (Hindi)" },
                   { key: "designationEn", label: "Designation (English)" },
-                  { key: "designationHi", label: "?? (Hindi)" },
+                  { key: "designationHi", label: "पदनाम (Hindi)" },
                   { key: "descriptionEn", label: "Description (English)", multiline: true },
-                  { key: "descriptionHi", label: "????? (Hindi)", multiline: true },
+                  { key: "descriptionHi", label: "विवरण (Hindi)", multiline: true },
                 ]}
               />
 
@@ -3894,10 +4316,10 @@ async function handleExplanationFileSelect(
                 onChange={(value) => setIafOperationForm((prev) => ({ ...prev, relatedOperationsJson: value }))}
                 fields={[
                   { key: "titleEn", label: "Operation Name (English)" },
-                  { key: "titleHi", label: "?????? ?? ??? (Hindi)" },
+                  { key: "titleHi", label: "अभियान का नाम (Hindi)" },
                   { key: "year", label: "Year" },
                   { key: "descriptionEn", label: "Description (English)", multiline: true },
-                  { key: "descriptionHi", label: "????? (Hindi)", multiline: true },
+                  { key: "descriptionHi", label: "विवरण (Hindi)", multiline: true },
                 ]}
               />
             </div>
@@ -3923,7 +4345,7 @@ async function handleExplanationFileSelect(
                 fields={[
                   { key: "imageUrl", label: "Image URL", placeholder: "https://..." },
                   { key: "captionEn", label: "Caption (English)" },
-                  { key: "captionHi", label: "?????? (Hindi)" },
+                  { key: "captionHi", label: "कैप्शन (Hindi)" },
                 ]}
               />
 
@@ -4122,7 +4544,7 @@ async function handleExplanationFileSelect(
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={iafRankForm.isActive}
                 onChange={(e) => setIafRankForm({ ...iafRankForm, isActive: e.target.checked })} />
-              Active â€” visible in IAF Awareness Hub
+              Active — visible in IAF Awareness Hub
             </label>
 
             <button type="submit"
@@ -4191,6 +4613,428 @@ async function handleExplanationFileSelect(
         </div>
       )}
 
+      {/* CAREER ROADMAP TAB - OWNER ONLY */}
+      {userRole === "OWNER" && tab === "ROADMAP" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleSaveIafRoadmap}
+            className="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-slate-900">
+                {editingIafRoadmapId
+                  ? t("Edit Career Roadmap Item", "करियर मार्ग चरण संपादित करें")
+                  : t("Add New Roadmap Item", "नया करियर मार्ग चरण जोड़ें")}
+              </h2>
+              {editingIafRoadmapId && (
+                <button
+                  type="button"
+                  onClick={resetIafRoadmapForm}
+                  className="text-sm text-slate-600 underline"
+                >
+                  {t("Cancel edit", "संपादन रद्द करें")}
+                </button>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium mb-1">
+                {t("Career Stage / Title (English)", "करियर चरण / शीर्षक (English)")}
+              </label>
+              <input
+                required
+                maxLength={300}
+                value={iafRoadmapForm.stageEn}
+                onChange={(e) =>
+                  setIafRoadmapForm({ ...iafRoadmapForm, stageEn: e.target.value })
+                }
+                placeholder="e.g., Stage 1 · Class 6–12 (Foundation)"
+                className="w-full border border-slate-300 rounded-lg p-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium mb-1">
+                {t("Career Stage / Title (Hindi)", "करियर चरण / शीर्षक (हिंदी)")}
+              </label>
+              <input
+                required
+                maxLength={300}
+                value={iafRoadmapForm.stageHi}
+                onChange={(e) =>
+                  setIafRoadmapForm({ ...iafRoadmapForm, stageHi: e.target.value })
+                }
+                placeholder="उदा., चरण 1 · कक्षा 6–12 (वर्तमान आधार)"
+                className="w-full border border-slate-300 rounded-lg p-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium mb-1">
+                {t("Description (English)", "विवरण (English)")}
+              </label>
+              <textarea
+                required
+                rows={3}
+                maxLength={5000}
+                value={iafRoadmapForm.descEn}
+                onChange={(e) =>
+                  setIafRoadmapForm({ ...iafRoadmapForm, descEn: e.target.value })
+                }
+                className="w-full border border-slate-300 rounded-lg p-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium mb-1">
+                {t("Description (Hindi)", "विवरण (हिंदी)")}
+              </label>
+              <textarea
+                required
+                rows={3}
+                maxLength={5000}
+                value={iafRoadmapForm.descHi}
+                onChange={(e) =>
+                  setIafRoadmapForm({ ...iafRoadmapForm, descHi: e.target.value })
+                }
+                className="w-full border border-slate-300 rounded-lg p-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium mb-1">
+                {t("Eligibility", "पात्रता")}
+              </label>
+              <textarea
+                rows={2}
+                maxLength={1000}
+                value={iafRoadmapForm.eligibility}
+                onChange={(e) =>
+                  setIafRoadmapForm({ ...iafRoadmapForm, eligibility: e.target.value })
+                }
+                placeholder="Unmarried Indian citizens, branch eligibility..."
+                className="w-full border border-slate-300 rounded-lg p-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium mb-1">
+                {t("Age Criteria", "आयु सीमा")}
+              </label>
+              <input
+                maxLength={500}
+                value={iafRoadmapForm.ageCriteria}
+                onChange={(e) =>
+                  setIafRoadmapForm({ ...iafRoadmapForm, ageCriteria: e.target.value })
+                }
+                placeholder="e.g., 16.5 to 19.5 years (NDA)"
+                className="w-full border border-slate-300 rounded-lg p-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium mb-1">
+                {t("Educational Qualifications", "शैक्षिक योग्यता")}
+              </label>
+              <textarea
+                rows={2}
+                maxLength={1000}
+                value={iafRoadmapForm.educationQualification}
+                onChange={(e) =>
+                  setIafRoadmapForm({
+                    ...iafRoadmapForm,
+                    educationQualification: e.target.value,
+                  })
+                }
+                placeholder="e.g., 10+2 with Physics & Mathematics..."
+                className="w-full border border-slate-300 rounded-lg p-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium mb-1">
+                {t("Exams & Selection Process", "परीक्षा एवं चयन प्रक्रिया")}
+              </label>
+              <textarea
+                rows={2}
+                maxLength={2000}
+                value={iafRoadmapForm.selectionProcess}
+                onChange={(e) =>
+                  setIafRoadmapForm({
+                    ...iafRoadmapForm,
+                    selectionProcess: e.target.value,
+                  })
+                }
+                placeholder="e.g., UPSC NDA Written + 5-Day SSB + Medical..."
+                className="w-full border border-slate-300 rounded-lg p-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium mb-1">
+                {t("Preparation Guidance", "तैयारी मार्गदर्शन")}
+              </label>
+              <textarea
+                rows={3}
+                maxLength={3000}
+                value={iafRoadmapForm.preparationGuidance}
+                onChange={(e) =>
+                  setIafRoadmapForm({
+                    ...iafRoadmapForm,
+                    preparationGuidance: e.target.value,
+                  })
+                }
+                placeholder="Study plan, NCERT/mock strategy, physical fitness..."
+                className="w-full border border-slate-300 rounded-lg p-2 text-sm"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-sm font-medium">
+                {t("Image / Illustration URL (optional)", "चित्र / इलस्ट्रेशन URL (वैकल्पिक)")}
+              </label>
+              <input
+                maxLength={2048}
+                value={iafRoadmapForm.imageUrl}
+                onChange={(e) =>
+                  setIafRoadmapForm({ ...iafRoadmapForm, imageUrl: e.target.value })
+                }
+                placeholder="https://... or /images/..."
+                className="w-full border border-slate-300 rounded-lg p-2 text-sm"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>
+                    {uploadingRoadmapImage
+                      ? t("Uploading...", "अपलोड हो रहा है...")
+                      : t("Upload Image", "चित्र अपलोड करें")}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    disabled={uploadingRoadmapImage}
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] ?? null;
+                      void handleRoadmapImageUpload(file);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                {iafRoadmapForm.imageUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setIafRoadmapForm({ ...iafRoadmapForm, imageUrl: "" })
+                    }
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold"
+                  >
+                    {t("Clear image", "चित्र हटाएँ")}
+                  </button>
+                )}
+              </div>
+              {iafRoadmapForm.imageUrl && (
+                <img
+                  src={iafRoadmapForm.imageUrl}
+                  alt="Career Roadmap preview"
+                  className="max-h-32 rounded-lg border border-slate-200 object-cover"
+                />
+              )}
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium mb-1">
+                {t("Display Order", "प्रदर्शन क्रम")}
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={100000}
+                value={iafRoadmapForm.sortOrder}
+                onChange={(e) =>
+                  setIafRoadmapForm({
+                    ...iafRoadmapForm,
+                    sortOrder: Number(e.target.value),
+                  })
+                }
+                className="w-full border border-slate-300 rounded-lg p-2 text-sm"
+              />
+            </div>
+
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={iafRoadmapForm.isActive}
+                onChange={(e) =>
+                  setIafRoadmapForm({
+                    ...iafRoadmapForm,
+                    isActive: e.target.checked,
+                  })
+                }
+              />
+              {t(
+                "Active — visible in IAF Awareness Hub",
+                "सक्रिय — IAF जागरूकता केंद्र में दिखाई देगा"
+              )}
+            </label>
+
+            <button
+              type="submit"
+              className="w-full bg-[#0B2545] hover:bg-[#133B6E] text-white rounded-lg py-3 font-semibold"
+            >
+              {editingIafRoadmapId
+                ? t("Save Changes", "परिवर्तन सहेजें")
+                : t("Add Roadmap Item", "करियर मार्ग चरण जोड़ें")}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-5">
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <h2 className="font-bold text-slate-900">
+                {t(
+                  `Career Roadmap Stages (${iafRoadmapItems.length})`,
+                  `करियर मार्ग चरण (${iafRoadmapItems.length})`
+                )}
+              </h2>
+              <button
+                type="button"
+                onClick={reloadIafRoadmap}
+                className="text-sm text-sky-700 font-semibold"
+              >
+                {t("Refresh", "रिफ्रेश करें")}
+              </button>
+            </div>
+
+            {iafRoadmapItems.length === 0 ? (
+              <p className="text-sm text-slate-500">
+                {t("No Career Roadmap items found.", "कोई करियर मार्ग चरण नहीं मिला।")}
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {iafRoadmapItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="border border-slate-200 rounded-lg p-4 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <h3 className="font-bold text-slate-900">{item.stageEn}</h3>
+                        <p className="text-sm text-slate-600">{item.stageHi}</p>
+                      </div>
+                      <span
+                        className={`text-xs font-semibold px-2 py-1 rounded-full ${
+                          item.isActive
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {item.isActive
+                          ? t("Active", "सक्रिय")
+                          : t("Inactive", "निष्क्रिय")}
+                      </span>
+                    </div>
+
+                    {item.imageUrl && (
+                      <img
+                        src={item.imageUrl}
+                        alt={item.stageEn}
+                        className="h-32 w-full rounded-lg border border-slate-200 object-cover"
+                      />
+                    )}
+
+                    <p className="text-sm text-slate-700 whitespace-pre-line">
+                      {item.descEn}
+                    </p>
+                    <p className="text-sm text-slate-600 whitespace-pre-line">
+                      {item.descHi}
+                    </p>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1 text-xs text-slate-700">
+                      {item.eligibility && (
+                        <div className="rounded bg-slate-50 p-2 border border-slate-200/70">
+                          <strong>{t("Eligibility:", "पात्रता:")}</strong>{" "}
+                          {item.eligibility}
+                        </div>
+                      )}
+                      {item.ageCriteria && (
+                        <div className="rounded bg-slate-50 p-2 border border-slate-200/70">
+                          <strong>{t("Age Criteria:", "आयु सीमा:")}</strong>{" "}
+                          {item.ageCriteria}
+                        </div>
+                      )}
+                      {item.educationQualification && (
+                        <div className="rounded bg-slate-50 p-2 border border-slate-200/70">
+                          <strong>{t("Education:", "शैक्षिक योग्यता:")}</strong>{" "}
+                          {item.educationQualification}
+                        </div>
+                      )}
+                      {item.selectionProcess && (
+                        <div className="rounded bg-slate-50 p-2 border border-slate-200/70">
+                          <strong>{t("Selection Process:", "चयन प्रक्रिया:")}</strong>{" "}
+                          {item.selectionProcess}
+                        </div>
+                      )}
+                      {item.preparationGuidance && (
+                        <div className="rounded bg-slate-50 p-2 border border-slate-200/70 md:col-span-2">
+                          <strong>{t("Preparation Guidance:", "तैयारी मार्गदर्शन:")}</strong>{" "}
+                          {item.preparationGuidance}
+                        </div>
+                      )}
+                    </div>
+
+                    <p className="text-xs text-slate-500">
+                      {t("Display order:", "प्रदर्शन क्रम:")} {item.sortOrder}
+                    </p>
+
+                    <div className="flex flex-wrap gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => editIafRoadmap(item)}
+                        className="px-3 py-2 rounded-lg bg-sky-100 text-sky-800 text-sm font-semibold"
+                      >
+                        {t("Edit", "संपादित करें")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleIafRoadmap(item)}
+                        className="px-3 py-2 rounded-lg bg-amber-100 text-amber-800 text-sm font-semibold"
+                      >
+                        {item.isActive
+                          ? t("Deactivate", "निष्क्रिय करें")
+                          : t("Activate", "सक्रिय करें")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAdjustIafRoadmapOrder(item, -1)}
+                        disabled={item.sortOrder <= 0}
+                        className="px-3 py-2 rounded-lg bg-slate-100 text-slate-700 text-sm font-semibold disabled:opacity-40"
+                      >
+                        {t("Order -1", "क्रम -1")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAdjustIafRoadmapOrder(item, 1)}
+                        className="px-3 py-2 rounded-lg bg-slate-100 text-slate-700 text-sm font-semibold"
+                      >
+                        {t("Order +1", "क्रम +1")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteIafRoadmap(item.id)}
+                        className="px-3 py-2 rounded-lg bg-rose-100 text-rose-800 text-sm font-semibold"
+                      >
+                        {t("Delete", "हटाएँ")}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* SETTINGS TAB */}
       {tab === "SETTINGS" && (
         <form
@@ -4198,12 +5042,12 @@ async function handleExplanationFileSelect(
           className="bg-white rounded-xl border border-slate-200 p-6 max-w-xl space-y-4"
         >
           <h2 className="font-bold text-slate-900 text-base">
-            {t("Cadet Profile & Academy Preferences", "Î±Ã±Ã²Î±Ã‘ÃªÎ±Ã±Ã­Î±Ã‘Ã§Î±Ã±Æ’ Î±Ã±Â¬Î±Ã‘Ã¬Î±Ã±â–‘Î±Ã‘Ã¯Î±Ã±Â½Î±Ã±â•Î±Ã±â•›Î±Ã±Ã§Î±Ã±â–“ Î±Ã±Ã…Î±Ã±â•¡Î±Ã±Ã© Î±Ã±Â¬Î±Ã‘Ã¬Î±Ã±â–‘Î±Ã±â•›Î±Ã±Ã‘Î±Ã±Â«Î±Ã±â”Î±Ã±Ã²Î±Ã±Ã±Î±Ã±â•›Î±Ã±Ã…Î±Ã±Ã¼")}
+            {t("Cadet Profile & Academy Preferences", "कैडेट प्रोफ़ाइल एवं प्राथमिकताएँ")}
           </h2>
 
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">
-              {t("Cadet Name (Your Brother's Name)", "Î±Ã±Ã²Î±Ã‘ÃªÎ±Ã±Ã­Î±Ã‘Ã§Î±Ã±Æ’ Î±Ã±Ã²Î±Ã±â•› Î±Ã±Â¿Î±Ã±â•›Î±Ã±Â«")}
+              {t("Cadet Name (Your Brother's Name)", "कैडेट का नाम")}
             </label>
             <input
               type="text"
@@ -4218,7 +5062,7 @@ async function handleExplanationFileSelect(
 
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">
-              {t("Target Goal Label", "Î±Ã±â–“Î±Ã±Ã²Î±Ã‘Ã¬Î±Ã±â•–Î±Ã‘Ã¬Î±Ã±Â» Î±Ã±â•¡Î±Ã±â”Î±Ã±â•¡Î±Ã±â–‘Î±Ã±Ãº")}
+              {t("Target Goal Label", "लक्ष्य विवरण")}
             </label>
             <input
               type="text"
@@ -4233,7 +5077,7 @@ async function handleExplanationFileSelect(
 
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">
-              {t("Default Exam Language", "à¤¡à¤¿à¤«à¤¼à¥‰à¤²à¥à¤Ÿ à¤ªà¤°à¥€à¤•à¥à¤·à¤¾ à¤­à¤¾à¤·à¤¾")}
+              {t("Default Exam Language", "डिफ़ॉल्ट परीक्षा भाषा")}
             </label>
             <select
               value={settingForm.defaultLanguage}
@@ -4246,7 +5090,7 @@ async function handleExplanationFileSelect(
               className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
             >
               <option value="en">English</option>
-              <option value="hi">à¤¹à¤¿à¤¨à¥à¤¦à¥€ (Hindi)</option>
+              <option value="hi">हिन्दी (Hindi)</option>
             </select>
           </div>
 
@@ -4254,7 +5098,7 @@ async function handleExplanationFileSelect(
             type="submit"
             className="px-5 py-2.5 rounded-lg bg-[#0B2545] hover:bg-[#133B6E] text-white text-sm font-semibold"
           >
-            {t("Save Preferences", "Î±Ã±â••Î±Ã‘Ã§Î±Ã±Æ’Î±Ã±â”Î±Ã±Ã©Î±Ã±Ã¹Î±Ã‘Ã¬Î±Ã±â•• Î±Ã±â••Î±Ã±â•£Î±Ã‘Ã§Î±Ã±Â£Î±Ã‘Ã§Î±Ã±Ã©")}
+            {t("Save Preferences", "सेटिंग्स सहेजें")}
           </button>
         </form>
       )}
@@ -4268,7 +5112,7 @@ async function handleExplanationFileSelect(
           >
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="font-bold text-slate-900 text-base">
-                {t("Edit MCQ Question", "Î±Ã±Â¬Î±Ã‘Ã¬Î±Ã±â–‘Î±Ã±â•¢Î±Ã‘Ã¬Î±Ã±Â¿ Î±Ã±â••Î±Ã±Ã©Î±Ã±Â¬Î±Ã±â•›Î±Ã±ÂªÎ±Ã±â”Î±Ã±Ã± Î±Ã±Ã²Î±Ã±â–‘Î±Ã‘Ã§Î±Ã±Ã©")}
+                {t("Edit MCQ Question", "प्रश्न संपादित करें")}
               </h3>
               <button
                 type="button"
@@ -4300,9 +5144,9 @@ async function handleExplanationFileSelect(
                 }
                 className="border border-slate-300 rounded-lg px-2.5 py-2 text-xs"
               >
-                <option value="LEVEL_1">Level 1 Â· Foundation</option>
-                <option value="LEVEL_2">Level 2 Â· Intermediate</option>
-                <option value="LEVEL_3">Level 3 Â· Advanced</option>
+                <option value="LEVEL_1">Level 1 · Foundation</option>
+                <option value="LEVEL_2">Level 2 · Intermediate</option>
+                <option value="LEVEL_3">Level 3 · Advanced</option>
               </select>
             </div>
 
@@ -4344,7 +5188,7 @@ async function handleExplanationFileSelect(
             />
             <textarea
               rows={2}
-              placeholder="à¤ªà¥à¤°à¤¶à¥à¤¨ (à¤¹à¤¿à¤¨à¥à¤¦à¥€)"
+              placeholder="प्रश्न (हिन्दी)"
               value={editForm.questionHi}
               onChange={(e) =>
                 setEditForm({ ...editForm, questionHi: e.target.value })
@@ -4363,7 +5207,7 @@ async function handleExplanationFileSelect(
                 className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
               />
               <input
-                placeholder="à¤µà¤¿à¤•à¤²à¥à¤ª A (à¤¹à¤¿à¤¨à¥à¤¦à¥€)"
+                placeholder="विकल्प A (हिन्दी)"
                 value={editForm.optHi0}
                 onChange={(e) =>
                   setEditForm({ ...editForm, optHi0: e.target.value })
@@ -4380,7 +5224,7 @@ async function handleExplanationFileSelect(
                 className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
               />
               <input
-                placeholder="à¤µà¤¿à¤•à¤²à¥à¤ª B (à¤¹à¤¿à¤¨à¥à¤¦à¥€)"
+                placeholder="विकल्प B (हिन्दी)"
                 value={editForm.optHi1}
                 onChange={(e) =>
                   setEditForm({ ...editForm, optHi1: e.target.value })
@@ -4397,7 +5241,7 @@ async function handleExplanationFileSelect(
                 className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
               />
               <input
-                placeholder="à¤µà¤¿à¤•à¤²à¥à¤ª C (à¤¹à¤¿à¤¨à¥à¤¦à¥€)"
+                placeholder="विकल्प C (हिन्दी)"
                 value={editForm.optHi2}
                 onChange={(e) =>
                   setEditForm({ ...editForm, optHi2: e.target.value })
@@ -4414,7 +5258,7 @@ async function handleExplanationFileSelect(
                 className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
               />
               <input
-                placeholder="à¤µà¤¿à¤•à¤²à¥à¤ª D (à¤¹à¤¿à¤¨à¥à¤¦à¥€)"
+                placeholder="विकल्प D (हिन्दी)"
                 value={editForm.optHi3}
                 onChange={(e) =>
                   setEditForm({ ...editForm, optHi3: e.target.value })
@@ -4448,7 +5292,7 @@ async function handleExplanationFileSelect(
               className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs"
             />
             <input
-              placeholder="à¤µà¥à¤¯à¤¾à¤–à¥à¤¯à¤¾ (à¤¹à¤¿à¤¨à¥à¤¦à¥€)"
+              placeholder="व्याख्या (हिन्दी)"
               value={editForm.explanationHi}
               onChange={(e) =>
                 setEditForm({ ...editForm, explanationHi: e.target.value })
@@ -4473,13 +5317,13 @@ async function handleExplanationFileSelect(
                 onClick={() => setEditingId(null)}
                 className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700"
               >
-                {t("Cancel", "Î±Ã±â–‘Î±Ã±ÂªÎ±Ã‘Ã¬Î±Ã±Âª Î±Ã±Ã²Î±Ã±â–‘Î±Ã‘Ã§Î±Ã±Ã©")}
+                {t("Cancel", "रद्द करें")}
               </button>
               <button
                 type="submit"
                 className="px-5 py-2 rounded-lg bg-[#0B2545] hover:bg-[#133B6E] text-white text-xs font-semibold"
               >
-                {t("Update Question", "Î±Ã±Â¬Î±Ã±â–‘Î±Ã±â”Î±Ã±â•¡Î±Ã±â–‘Î±Ã‘Ã¬Î±Ã±Ã±Î±Ã±Â¿ Î±Ã±â••Î±Ã±â•£Î±Ã‘Ã§Î±Ã±Â£Î±Ã‘Ã§Î±Ã±Ã©")}
+                {t("Update Question", "परिवर्तन सहेजें")}
               </button>
             </div>
           </form>

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
 import {
@@ -161,9 +162,10 @@ export function verifyPrivateCredentials(
 
 /**
  * Server-side session verification against database account status and role.
- * Never trusts client headers or tampered role claims.
+ * Memoized per React server request to eliminate duplicate DB lookups across
+ * shared layouts and page components.
  */
-export async function getServerSession(): Promise<VerifiedSession | null> {
+const readVerifiedSession = cache(async (): Promise<VerifiedSession | null> => {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   const parsed = await verifySessionToken(token);
@@ -201,4 +203,8 @@ export async function getServerSession(): Promise<VerifiedSession | null> {
     username: dbAccount.username,
     displayName: dbAccount.displayName,
   };
+});
+
+export async function getServerSession(): Promise<VerifiedSession | null> {
+  return readVerifiedSession();
 }

@@ -22,6 +22,7 @@ export interface IafRank {
   rankHi: string;
   category: "Officer" | "Airman";
   equivalentEn: string;
+  navyEquivalentEn: string;
 }
 
 export interface IafMilestone {
@@ -260,18 +261,23 @@ export const IAF_FLEET: IafAircraft[] = ([
 );
 
 export const IAF_RANKS: IafRank[] = [
-  { rankEn: "Marshal of the Air Force", rankHi: "मार्शल ऑफ द एयर फोर्स", category: "Officer", equivalentEn: "Field Marshal (Army)" },
-  { rankEn: "Air Chief Marshal", rankHi: "एयर चीफ मार्शल", category: "Officer", equivalentEn: "General (Army)" },
-  { rankEn: "Air Marshal", rankHi: "एयर मार्शल", category: "Officer", equivalentEn: "Lieutenant General" },
-  { rankEn: "Air Vice Marshal", rankHi: "एयर वाइस मार्शल", category: "Officer", equivalentEn: "Major General" },
-  { rankEn: "Air Commodore", rankHi: "एयर कमोडोर", category: "Officer", equivalentEn: "Brigadier" },
-  { rankEn: "Group Captain", rankHi: "ग्रुप कैप्टन", category: "Officer", equivalentEn: "Colonel" },
-  { rankEn: "Wing Commander", rankHi: "विंग कमांडर", category: "Officer", equivalentEn: "Lieutenant Colonel" },
-  { rankEn: "Squadron Leader", rankHi: "स्क्वाड्रन लीडर", category: "Officer", equivalentEn: "Major" },
-  { rankEn: "Flight Lieutenant", rankHi: "फ्लाइट लेफ्टिनेंट", category: "Officer", equivalentEn: "Captain" },
-  { rankEn: "Flying Officer", rankHi: "फ्लाइंग ऑफिसर", category: "Officer", equivalentEn: "Lieutenant" },
-  { rankEn: "Master Warrant Officer", rankHi: "मास्टर वारंट ऑफिसर", category: "Airman", equivalentEn: "Subedar Major" },
-  { rankEn: "Sergeant / Corporal / LAC / AC", rankHi: "सार्जेंट / कॉर्पोरल / LAC / AC", category: "Airman", equivalentEn: "Havildar / Naik / Sepoy" },
+  { rankEn: "Marshal of the Air Force", rankHi: "मार्शल ऑफ द एयर फोर्स", category: "Officer", equivalentEn: "Field Marshal", navyEquivalentEn: "Admiral of the Fleet" },
+  { rankEn: "Air Chief Marshal", rankHi: "एयर चीफ मार्शल", category: "Officer", equivalentEn: "General", navyEquivalentEn: "Admiral" },
+  { rankEn: "Air Marshal", rankHi: "एयर मार्शल", category: "Officer", equivalentEn: "Lieutenant General", navyEquivalentEn: "Vice Admiral" },
+  { rankEn: "Air Vice Marshal", rankHi: "एयर वाइस मार्शल", category: "Officer", equivalentEn: "Major General", navyEquivalentEn: "Rear Admiral" },
+  { rankEn: "Air Commodore", rankHi: "एयर कमोडोर", category: "Officer", equivalentEn: "Brigadier", navyEquivalentEn: "Commodore" },
+  { rankEn: "Group Captain", rankHi: "ग्रुप कैप्टन", category: "Officer", equivalentEn: "Colonel", navyEquivalentEn: "Captain" },
+  { rankEn: "Wing Commander", rankHi: "विंग कमांडर", category: "Officer", equivalentEn: "Lieutenant Colonel", navyEquivalentEn: "Commander" },
+  { rankEn: "Squadron Leader", rankHi: "स्क्वाड्रन लीडर", category: "Officer", equivalentEn: "Major", navyEquivalentEn: "Lieutenant Commander" },
+  { rankEn: "Flight Lieutenant", rankHi: "फ्लाइट लेफ्टिनेंट", category: "Officer", equivalentEn: "Captain", navyEquivalentEn: "Lieutenant" },
+  { rankEn: "Flying Officer", rankHi: "फ्लाइंग ऑफिसर", category: "Officer", equivalentEn: "Lieutenant", navyEquivalentEn: "Sub-Lieutenant" },
+  { rankEn: "Master Warrant Officer", rankHi: "मास्टर वारंट ऑफिसर", category: "Airman", equivalentEn: "Subedar Major", navyEquivalentEn: "MCPO I" },
+  { rankEn: "Warrant Officer", rankHi: "वारंट ऑफिसर", category: "Airman", equivalentEn: "Subedar", navyEquivalentEn: "MCPO II" },
+  { rankEn: "Junior Warrant Officer", rankHi: "जूनियर वारंट ऑफिसर", category: "Airman", equivalentEn: "Naib Subedar", navyEquivalentEn: "CPO" },
+  { rankEn: "Sergeant", rankHi: "सार्जेंट", category: "Airman", equivalentEn: "Havildar", navyEquivalentEn: "Petty Officer" },
+  { rankEn: "Corporal", rankHi: "कॉर्पोरल", category: "Airman", equivalentEn: "Naik", navyEquivalentEn: "Leading Seaman" },
+  { rankEn: "Leading Aircraftman", rankHi: "लीडिंग एयरक्राफ्टमैन", category: "Airman", equivalentEn: "Lance Naik", navyEquivalentEn: "Seaman I" },
+  { rankEn: "Aircraftman", rankHi: "एयरक्राफ्टमैन", category: "Airman", equivalentEn: "Sepoy", navyEquivalentEn: "Seaman II" },
 ];
 
 export const IAF_MILESTONES: IafMilestone[] = [

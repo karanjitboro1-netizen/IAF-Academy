@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { NextResponse } from "next/server";
 import { getServerSession, type VerifiedSession } from "@/lib/auth";
 import {
@@ -7,14 +8,14 @@ import {
 } from "@/lib/accounts";
 import { prisma } from "@/lib/db";
 
-export async function getSecuritySettings() {
+export const getSecuritySettings = cache(async () => {
   await ensureCoreAccounts();
   return prisma.securitySetting.upsert({
     where: { id: "default" },
     update: {},
     create: { id: "default" },
   });
-}
+});
 
 export async function requireAuthenticated(): Promise<
   { session: VerifiedSession; error?: never } | { session?: never; error: NextResponse }

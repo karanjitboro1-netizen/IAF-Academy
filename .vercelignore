@@ -45,6 +45,7 @@ iaf-prep-security-backups/
 # Additional backup filename patterns
 *-backup*
 *.backup.*
+*.bak-*
 *before-*
 
 # Keep the safe environment template
@@ -52,4 +53,19 @@ iaf-prep-security-backups/
 
 # Local credentials and migration utilities
 Password.txt
+Reset password.txt
+/public/images/forces/joint-forces-test.svg
+/migrated-*
+/check-*.cjs
+/cleanup-aircraft.cjs
+/create-iaf-command-table.cjs
+/inspect-*.cjs
+/restore-*.cjs
+/test-*.cjs
+/iaf-knowledge-model.txt
+/iaf-usage-report.txt
+/prisma/schema.production-check.prisma
+/scripts/*.cjs
+/scripts/inspect-production-schema.mjs
+/scripts/test-neon-readonly.mjs
 /scripts/migrate-explanation-images-to-blob.mjs

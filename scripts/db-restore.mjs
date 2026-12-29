@@ -59,6 +59,10 @@ async function main() {
     iafKnowledgeItems: 0,
     iafKnowledgeImages: 0,
     iafOverviewItems: 0,
+    iafCommands: 0,
+    iafRanks: 0,
+    iafOperations: 0,
+    iafRoadmapItems: 0,
   };
 
   for (const s of data.siteSettings || []) {
@@ -223,6 +227,52 @@ async function main() {
     if (!exists) {
       await prisma.iafOverviewItem.create({ data: item });
       inserted.iafOverviewItems++;
+    }
+  }
+
+  // Restore Career Roadmap entries. Optional array preserves old backup compatibility.
+  for (const item of data.iafRoadmapItems || []) {
+    const exists = await prisma.iafRoadmapItem.findUnique({
+      where: { id: item.id },
+    });
+
+    if (!exists) {
+      await prisma.iafRoadmapItem.create({ data: item });
+      inserted.iafRoadmapItems++;
+    }
+  }
+
+  // Restore independent IAF reference data. Optional arrays preserve old backup compatibility.
+  for (const item of data.iafCommands || []) {
+    const exists = await prisma.iafCommand.findUnique({
+      where: { id: item.id },
+    });
+
+    if (!exists) {
+      await prisma.iafCommand.create({ data: item });
+      inserted.iafCommands++;
+    }
+  }
+
+  for (const item of data.iafRanks || []) {
+    const exists = await prisma.iafRank.findUnique({
+      where: { id: item.id },
+    });
+
+    if (!exists) {
+      await prisma.iafRank.create({ data: item });
+      inserted.iafRanks++;
+    }
+  }
+
+  for (const item of data.iafOperations || []) {
+    const exists = await prisma.iafOperation.findUnique({
+      where: { id: item.id },
+    });
+
+    if (!exists) {
+      await prisma.iafOperation.create({ data: item });
+      inserted.iafOperations++;
     }
   }
 

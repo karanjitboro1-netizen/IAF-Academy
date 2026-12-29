@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { prisma } from "@/lib/db";
 import type { UserRole } from "@/lib/session";
 
@@ -30,6 +31,7 @@ export const DEFAULT_MENTOR_PERMISSIONS: MentorPermissionFlags = {
 };
 
 let bootstrapped = false;
+let bootstrapPromise: Promise<void> | null = null;
 
 function readCleanEnv(val: string | undefined, fallback = ""): string {
   if (!val || val === "[SENSITIVE]") return fallback;
@@ -43,6 +45,9 @@ function readCleanEnv(val: string | undefined, fallback = ""): string {
  */
 export async function ensureCoreAccounts(force = false): Promise<void> {
   if (bootstrapped && !force) return;
+  if (!force && bootstrapPromise) return bootstrapPromise;
+
+  const run = (async () => {
 
   const cloudProd =
     process.env.VERCEL_ENV === "production" &&
@@ -162,10 +167,24 @@ export async function ensureCoreAccounts(force = false): Promise<void> {
   }
 
   bootstrapped = true;
+  })();
+
+  if (!force) {
+    bootstrapPromise = run;
+  }
+
+  try {
+    await run;
+  } finally {
+    if (bootstrapPromise === run) {
+      bootstrapPromise = null;
+    }
+  }
 }
 
 export function resetAccountBootstrapCache() {
   bootstrapped = false;
+  bootstrapPromise = null;
 }
 
 /**
@@ -198,24 +217,39 @@ export function getEnvCredentialsForRole(role: UserRole): {
   };
 }
 
-export async function getMentorPermissionsForUser(
-  userId: string
-): Promise<MentorPermissionFlags> {
+export const getDefaultSiteSetting = cache(async () => {
   await ensureCoreAccounts();
-  const perm = await prisma.mentorPermission.findUnique({
-    where: { userId },
+  return prisma.siteSetting.upsert({
+    where: { id: "default" },
+    update: {},
+    create: {
+      id: "default",
+      academyName: "IAF – Indian Air Force Academy",
+      cadetName: "Cadet",
+      targetGoal: "Foundation (Class 6–12) → Indian Air Force",
+      defaultLanguage: "en",
+    },
   });
-  if (!perm) {
-    return { ...DEFAULT_MENTOR_PERMISSIONS };
+});
+
+export const getMentorPermissionsForUser = cache(
+  async (userId: string): Promise<MentorPermissionFlags> => {
+    await ensureCoreAccounts();
+    const perm = await prisma.mentorPermission.findUnique({
+      where: { userId },
+    });
+    if (!perm) {
+      return { ...DEFAULT_MENTOR_PERMISSIONS };
+    }
+    return {
+      canCreateExams: perm.canCreateExams,
+      canEditExams: perm.canEditExams,
+      canDeleteExams: perm.canDeleteExams,
+      canPublishExams: perm.canPublishExams,
+      canManageQuestions: perm.canManageQuestions,
+      canViewCadetResults: perm.canViewCadetResults,
+      canViewAnalytics: perm.canViewAnalytics,
+      canTakeExams: perm.canTakeExams,
+    };
   }
-  return {
-    canCreateExams: perm.canCreateExams,
-    canEditExams: perm.canEditExams,
-    canDeleteExams: perm.canDeleteExams,
-    canPublishExams: perm.canPublishExams,
-    canManageQuestions: perm.canManageQuestions,
-    canViewCadetResults: perm.canViewCadetResults,
-    canViewAnalytics: perm.canViewAnalytics,
-    canTakeExams: perm.canTakeExams,
-  };
-}
+);

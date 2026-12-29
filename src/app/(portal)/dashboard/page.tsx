@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
+import { getDefaultSiteSetting } from "@/lib/accounts";
+import { computeSubjectMastery } from "@/lib/attempt-stats";
 import { getServerSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { SUBJECT_LIST } from "@/lib/constants";
 import { DashboardClient } from "@/components/dashboard/DashboardClient";
 
 export const dynamic = "force-dynamic";
@@ -31,12 +32,25 @@ export default async function DashboardPage() {
     redirect("/login");
   }
 
-  const [setting, exams, completedAttempts] = await Promise.all([
-    prisma.siteSetting.findUnique({ where: { id: "default" } }),
+  const [setting, exams, sectionGroups, completedAttempts] = await Promise.all([
+    getDefaultSiteSetting(),
     prisma.exam.findMany({
       where: { isPublished: true },
-      include: {
-        questions: { select: { id: true, sectionName: true } },
+      select: {
+        id: true,
+        titleEn: true,
+        titleHi: true,
+        descriptionEn: true,
+        descriptionHi: true,
+        type: true,
+        subjectFilter: true,
+        examTrack: true,
+        difficulty: true,
+        durationMinutes: true,
+        marksPerCorrect: true,
+        negativeMarks: true,
+        scheduledDate: true,
+        _count: { select: { questions: true } },
         attempts: {
           where: { userId: session.userId },
           orderBy: { startedAt: "desc" },
@@ -45,17 +59,31 @@ export default async function DashboardPage() {
       },
       orderBy: [{ scheduledDate: "desc" }, { createdAt: "desc" }],
     }),
+    prisma.examQuestion.groupBy({
+      by: ["examId", "sectionName"],
+    }),
     prisma.testAttempt.findMany({
       where: { status: "COMPLETED", userId: session.userId },
-      include: {
+      select: {
+        id: true,
+        startedAt: true,
+        submittedAt: true,
+        correctCount: true,
+        incorrectCount: true,
+        score: true,
+        maxScore: true,
+        percentage: true,
+        sectionBreakdown: true,
         exam: { select: { titleEn: true, titleHi: true } },
-        answers: {
-          include: { question: { select: { subject: true } } },
-        },
       },
       orderBy: { submittedAt: "desc" },
     }),
   ]);
+
+  const sectionCountByExam = new Map<string, number>();
+  for (const g of sectionGroups) {
+    sectionCountByExam.set(g.examId, (sectionCountByExam.get(g.examId) || 0) + 1);
+  }
 
   const examItems = exams.map((e) => {
     const latestAttempt = e.attempts[0];
@@ -80,8 +108,8 @@ export default async function DashboardPage() {
       marksPerCorrect: e.marksPerCorrect,
       negativeMarks: e.negativeMarks,
       scheduledDate: e.scheduledDate,
-      questionCount: e.questions.length,
-      sectionCount: new Set(e.questions.map((q) => q.sectionName)).size,
+      questionCount: e._count.questions,
+      sectionCount: sectionCountByExam.get(e.id) || 0,
       inProgressAttemptId: inProgress?.id ?? null,
       attemptCount: completed.length,
       bestPercentage: best,
@@ -114,34 +142,7 @@ export default async function DashboardPage() {
       ? Math.round((totalCorrect / totalAttemptedQs) * 100)
       : 0;
 
-  const subjMap = new Map<string, { total: number; correct: number; incorrect: number }>();
-  for (const s of SUBJECT_LIST) {
-    subjMap.set(s.code, { total: 0, correct: 0, incorrect: 0 });
-  }
-  for (const att of completedAttempts) {
-    for (const ans of att.answers) {
-      const b = subjMap.get(ans.question.subject);
-      if (!b) continue;
-      b.total += 1;
-      if (ans.selectedOption !== null) {
-        if (ans.isCorrect) b.correct += 1;
-        else b.incorrect += 1;
-      }
-    }
-  }
-
-  const subjectMastery = SUBJECT_LIST.map((s) => {
-    const b = subjMap.get(s.code)!;
-    const attempted = b.correct + b.incorrect;
-    return {
-      subject: s.code,
-      labelEn: s.labelEn,
-      labelHi: s.labelHi,
-      total: b.total,
-      correct: b.correct,
-      accuracy: attempted > 0 ? Math.round((b.correct / attempted) * 100) : 0,
-    };
-  });
+  const subjectMastery = await computeSubjectMastery(completedAttempts);
 
   const recentHistory = completedAttempts.slice(0, 5).map((a) => ({
     id: a.id,

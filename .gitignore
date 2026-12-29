@@ -77,6 +77,7 @@ next-env.d.ts
 # Additional backup filename patterns
 *-backup*
 *.backup.*
+*.bak-*
 *before-*
 
 # Keep the safe environment template
@@ -84,13 +85,18 @@ next-env.d.ts
 
 # Local credentials
 Password.txt
+Reset password.txt
+
+# Test/duplicate local assets
+/public/images/forces/joint-forces-test.svg
 
 
 # Temporary local diagnostics and recovery files
 /cleanup-aircraft.cjs
 /create-iaf-command-table.cjs
-/inspect-aircraft.cjs
-/inspect-commands.cjs
+/inspect-*.cjs
+/test-*.cjs
+/migrated-*
 /restore-7-iaf-commands.cjs
 /restore-iaf-operations.cjs
 /iaf-knowledge-model.txt
@@ -105,6 +111,7 @@ Password.txt
 /scripts/verify-image-content.mjs
 /scripts/verify-one-blob.mjs
 /scripts/seed-iaf-ranks.cjs
+/scripts/seed-iaf-roadmap.cjs
 
 # One-time local image migration
 /scripts/migrate-explanation-images-to-blob.mjs

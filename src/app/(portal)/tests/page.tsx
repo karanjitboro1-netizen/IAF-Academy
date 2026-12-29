@@ -13,8 +13,21 @@ export default async function TestsPage() {
 
   const exams = await prisma.exam.findMany({
     where: { isPublished: true },
-    include: {
-      questions: { select: { id: true } },
+    select: {
+      id: true,
+      titleEn: true,
+      titleHi: true,
+      descriptionEn: true,
+      descriptionHi: true,
+      type: true,
+      subjectFilter: true,
+      examTrack: true,
+      difficulty: true,
+      durationMinutes: true,
+      marksPerCorrect: true,
+      negativeMarks: true,
+      scheduledDate: true,
+      _count: { select: { questions: true } },
       attempts: {
         where: { userId: session.userId },
         orderBy: { startedAt: "desc" },
@@ -51,7 +64,7 @@ const completed = e.attempts.filter(
       marksPerCorrect: e.marksPerCorrect,
       negativeMarks: e.negativeMarks,
       scheduledDate: e.scheduledDate,
-      questionCount: e.questions.length,
+      questionCount: e._count.questions,
       inProgressAttemptId: inProgress?.id ?? null,
       attemptCount: completed.length,
       bestPercentage: best,

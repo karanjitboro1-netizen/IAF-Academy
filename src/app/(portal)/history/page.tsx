@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
+import { computeSubjectMastery } from "@/lib/attempt-stats";
 import { getServerSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { SUBJECT_LIST } from "@/lib/constants";
 import { HistoryClient } from "@/components/history/HistoryClient";
 
 export const dynamic = "force-dynamic";
@@ -14,17 +14,24 @@ export default async function HistoryPage() {
 
   const completedAttempts = await prisma.testAttempt.findMany({
     where: { status: "COMPLETED", userId: session.userId },
-    include: {
+    select: {
+      id: true,
+      examId: true,
+      submittedAt: true,
+      timeSpentSeconds: true,
+      totalQuestions: true,
+      correctCount: true,
+      incorrectCount: true,
+      unattemptedCount: true,
+      score: true,
+      maxScore: true,
+      percentage: true,
+      sectionBreakdown: true,
       exam: {
         select: {
           titleEn: true,
           titleHi: true,
           type: true,
-        },
-      },
-      answers: {
-        include: {
-          question: { select: { subject: true } },
         },
       },
     },
@@ -57,37 +64,7 @@ export default async function HistoryPage() {
   const overallAccuracy =
     totalAttempted > 0 ? Math.round((totalCorrect / totalAttempted) * 100) : 0;
 
-  const subjMap = new Map<
-    string,
-    { total: number; correct: number; incorrect: number }
-  >();
-  for (const s of SUBJECT_LIST) {
-    subjMap.set(s.code, { total: 0, correct: 0, incorrect: 0 });
-  }
-  for (const att of completedAttempts) {
-    for (const ans of att.answers) {
-      const b = subjMap.get(ans.question.subject);
-      if (!b) continue;
-      b.total += 1;
-      if (ans.selectedOption !== null) {
-        if (ans.isCorrect) b.correct += 1;
-        else b.incorrect += 1;
-      }
-    }
-  }
-
-  const subjectMastery = SUBJECT_LIST.map((s) => {
-    const b = subjMap.get(s.code)!;
-    const attempted = b.correct + b.incorrect;
-    return {
-      subject: s.code,
-      labelEn: s.labelEn,
-      labelHi: s.labelHi,
-      total: b.total,
-      correct: b.correct,
-      accuracy: attempted > 0 ? Math.round((b.correct / attempted) * 100) : 0,
-    };
-  });
+  const subjectMastery = await computeSubjectMastery(completedAttempts);
 
   const history = completedAttempts.map((a) => ({
     id: a.id,

@@ -42,6 +42,8 @@ interface HistoryClientProps {
   history: HistoryRow[];
 }
 
+const HISTORY_PAGE_SIZE = 20;
+
 export function HistoryClient({
   summary,
   subjectMastery,
@@ -49,11 +51,23 @@ export function HistoryClient({
 }: HistoryClientProps) {
   const { t } = useLanguage();
   const [typeFilter, setTypeFilter] = useState<string>("ALL");
+  const [page, setPage] = useState(1);
 
   const filtered = useMemo(() => {
     if (typeFilter === "ALL") return history;
     return history.filter((h) => h.type === typeFilter);
   }, [history, typeFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / HISTORY_PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedRows = useMemo(
+    () =>
+      filtered.slice(
+        (currentPage - 1) * HISTORY_PAGE_SIZE,
+        currentPage * HISTORY_PAGE_SIZE
+      ),
+    [filtered, currentPage]
+  );
 
   // Chronological trend points for SVG chart (last 12 tests)
   const trendPoints = useMemo(() => {
@@ -202,7 +216,10 @@ export function HistoryClient({
               <button
                 key={k}
                 type="button"
-                onClick={() => setTypeFilter(k)}
+                onClick={() => {
+                  setTypeFilter(k);
+                  setPage(1);
+                }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
                   typeFilter === k
                     ? "bg-[#0B2545] text-white"
@@ -248,7 +265,7 @@ export function HistoryClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.map((row) => {
+                {paginatedRows.map((row) => {
                   const typeMeta = EXAM_TYPES[row.type as ExamTypeCode];
                   return (
                     <tr key={row.id} className="hover:bg-slate-50">
@@ -306,6 +323,45 @@ export function HistoryClient({
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+        {filtered.length > HISTORY_PAGE_SIZE && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 text-xs text-slate-600">
+            <span>
+              {t(
+                `Showing ${(currentPage - 1) * HISTORY_PAGE_SIZE + 1}–${Math.min(
+                  currentPage * HISTORY_PAGE_SIZE,
+                  filtered.length
+                )} of ${filtered.length}`,
+                `${filtered.length} में से ${
+                  (currentPage - 1) * HISTORY_PAGE_SIZE + 1
+                }–${Math.min(currentPage * HISTORY_PAGE_SIZE, filtered.length)} प्रदर्शित`
+              )}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1 rounded-lg border border-slate-300 font-semibold disabled:opacity-40"
+              >
+                {t("Previous", "पिछला")}
+              </button>
+              <span>
+                {t(
+                  `Page ${currentPage} of ${totalPages}`,
+                  `पृष्ठ ${currentPage} / ${totalPages}`
+                )}
+              </span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="px-3 py-1 rounded-lg border border-slate-300 font-semibold disabled:opacity-40"
+              >
+                {t("Next", "अगला")}
+              </button>
+            </div>
           </div>
         )}
       </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Calendar, Clock, Filter, Play, RotateCcw } from "lucide-react";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -44,15 +44,18 @@ export function TestsCatalogClient({ exams }: { exams: CatalogExam[] }) {
   const [subjectFilter, setSubjectFilter] = useState<string>("ALL");
   const [startingId, setStartingId] = useState<string | null>(null);
   const [catalogBanner, setCatalogBanner] = useState(false);
+  const lastCatalogFetchAtRef = useRef<number>(Date.now());
 
   useEffect(() => {
     setExamList(exams);
+    lastCatalogFetchAtRef.current = Date.now();
   }, [exams]);
 
   useEffect(() => {
     let active = true;
 
     async function fetchLatestExams(showBanner: boolean) {
+      lastCatalogFetchAtRef.current = Date.now();
       try {
         const res = await fetch("/api/exams", { cache: "no-store" });
         if (!res.ok) return;
@@ -71,18 +74,19 @@ export function TestsCatalogClient({ exams }: { exams: CatalogExam[] }) {
       router.refresh();
     };
     const onVisibility = () => {
-      if (document.visibilityState === "visible") {
+      if (
+        document.visibilityState === "visible" &&
+        Date.now() - lastCatalogFetchAtRef.current >= 30_000
+      ) {
         fetchLatestExams(false);
       }
     };
 
     window.addEventListener("iaf:catalog-updated", onUpdated);
-    window.addEventListener("focus", onVisibility);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
       window.removeEventListener("iaf:catalog-updated", onUpdated);
-      window.removeEventListener("focus", onVisibility);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [router]);

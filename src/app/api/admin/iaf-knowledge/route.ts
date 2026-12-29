@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { requireOwnerSession } from "@/lib/rbac";
 import { prisma } from "@/lib/db";
 
+export const dynamic = "force-dynamic";
+
 const CATEGORIES = [
   "FIGHTER",
   "TRANSPORT",
@@ -17,14 +19,24 @@ export async function GET() {
   const auth = await requireOwnerSession();
   if (auth.error) return auth.error;
 
-  const items = await prisma.iafKnowledgeItem.findMany({
-    orderBy: [{ category: "asc" }, { nameEn: "asc" }],
-    include: {
-      photos: { orderBy: { sortOrder: "asc" } },
-    },
-  });
+  try {
+    const items = await prisma.iafKnowledgeItem.findMany({
+      orderBy: [{ category: "asc" }, { nameEn: "asc" }],
+      include: {
+        photos: { orderBy: { sortOrder: "asc" } },
+      },
+    });
 
-  return NextResponse.json({ items });
+    return NextResponse.json(
+      { items },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
+  } catch {
+    return NextResponse.json(
+      { error: "Could not load aircraft entries." },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(request: Request) {

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
-import { ensureCoreAccounts } from "@/lib/accounts";
+import { ensureCoreAccounts, getDefaultSiteSetting } from "@/lib/accounts";
+import { computeSubjectMastery } from "@/lib/attempt-stats";
 import { getServerSession } from "@/lib/auth";
-import { SUBJECT_LIST } from "@/lib/constants";
 import { prisma } from "@/lib/db";
 import { getSecuritySettings } from "@/lib/rbac";
 import {
@@ -11,21 +11,18 @@ import {
 
 export const dynamic = "force-dynamic";
 
-function summarizeAttempts(
+async function summarizeAttempts(
   attempts: Array<{
+    id: string;
     status: string;
     percentage: number;
     correctCount: number;
     incorrectCount: number;
     isPaused: boolean;
     pauseCount: number;
-    answers: Array<{
-      selectedOption: number | null;
-      isCorrect: boolean | null;
-      question: { subject: string };
-    }>;
+    sectionBreakdown: string | null;
   }>
-): RoleAnalyticsSummary {
+): Promise<RoleAnalyticsSummary> {
   const completed = attempts.filter((a) => a.status === "COMPLETED");
   const totalTests = completed.length;
   const averagePercentage =
@@ -46,24 +43,7 @@ function summarizeAttempts(
   const overallAccuracy =
     answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0;
 
-  const subjBuckets = new Map<
-    string,
-    { total: number; correct: number; attempted: number }
-  >();
-  for (const s of SUBJECT_LIST) {
-    subjBuckets.set(s.code, { total: 0, correct: 0, attempted: 0 });
-  }
-  for (const att of completed) {
-    for (const ans of att.answers) {
-      const b = subjBuckets.get(ans.question.subject);
-      if (!b) continue;
-      b.total++;
-      if (ans.selectedOption !== null) {
-        b.attempted++;
-        if (ans.isCorrect) b.correct++;
-      }
-    }
-  }
+  const subjectMastery = await computeSubjectMastery(completed);
 
   return {
     totalTests,
@@ -77,18 +57,7 @@ function summarizeAttempts(
       (a) => a.status === "IN_PROGRESS" && a.isPaused
     ).length,
     totalPauseEvents: attempts.reduce((sum, a) => sum + a.pauseCount, 0),
-    subjectMastery: SUBJECT_LIST.map((s) => {
-      const b = subjBuckets.get(s.code)!;
-      return {
-        subject: s.code,
-        labelEn: s.labelEn,
-        labelHi: s.labelHi,
-        total: b.total,
-        correct: b.correct,
-        accuracy:
-          b.attempted > 0 ? Math.round((b.correct / b.attempted) * 100) : 0,
-      };
-    }),
+    subjectMastery,
   };
 }
 
@@ -108,7 +77,7 @@ export default async function OwnerPage() {
     siteSetting,
     securitySetting,
     exams,
-    questions,
+    questionGroups,
     allAttempts,
     pauseEvents,
     publicationRequests,
@@ -127,23 +96,40 @@ export default async function OwnerPage() {
       },
       orderBy: [{ role: "asc" }, { createdAt: "asc" }],
     }),
-    prisma.siteSetting.upsert({
-      where: { id: "default" },
-      update: {},
-      create: { id: "default" },
-    }),
+    getDefaultSiteSetting(),
     getSecuritySettings(),
     prisma.exam.findMany({
       include: { _count: { select: { questions: true, attempts: true } } },
       orderBy: { createdAt: "desc" },
     }),
-    prisma.question.findMany({ select: { subject: true } }),
+    prisma.question.groupBy({
+      by: ["subject"],
+      _count: { _all: true },
+    }),
     prisma.testAttempt.findMany({
-      include: {
+      select: {
+        id: true,
+        examId: true,
+        userId: true,
+        accountRole: true,
+        candidateName: true,
+        status: true,
+        isPaused: true,
+        pauseCount: true,
+        pausedAt: true,
+        startedAt: true,
+        submittedAt: true,
+        timeSpentSeconds: true,
+        remainingSeconds: true,
+        totalQuestions: true,
+        correctCount: true,
+        incorrectCount: true,
+        unattemptedCount: true,
+        score: true,
+        maxScore: true,
+        percentage: true,
+        sectionBreakdown: true,
         exam: { select: { titleEn: true, titleHi: true, type: true } },
-        answers: {
-          include: { question: { select: { subject: true } } },
-        },
       },
       orderBy: { startedAt: "desc" },
     }),
@@ -160,15 +146,50 @@ export default async function OwnerPage() {
       take: 150,
     }),
     prisma.examPublicationRequest.findMany({
+      select: {
+        id: true,
+        packageId: true,
+        sourceExamId: true,
+        sourceOrigin: true,
+        submittedBy: true,
+        submittedRole: true,
+        titleEn: true,
+        titleHi: true,
+        examType: true,
+        examTrack: true,
+        difficulty: true,
+        durationMinutes: true,
+        questionCount: true,
+        checksum: true,
+        status: true,
+        publishedExamId: true,
+        approvedBy: true,
+        approvedAt: true,
+        publishedAt: true,
+        notifiedCount: true,
+        errorMessage: true,
+        retryCount: true,
+        createdAt: true,
+      },
       orderBy: { createdAt: "desc" },
       take: 100,
     }),
   ]);
 
+  let totalQuestionsCount = 0;
   const bySubject: Record<string, number> = {};
-  for (const q of questions) {
-    bySubject[q.subject] = (bySubject[q.subject] || 0) + 1;
+  for (const g of questionGroups) {
+    bySubject[g.subject] = g._count._all;
+    totalQuestionsCount += g._count._all;
   }
+
+  const [overallAnalytics, cadetAnalytics, mentorAnalytics, ownerAnalytics] =
+    await Promise.all([
+      summarizeAttempts(allAttempts),
+      summarizeAttempts(allAttempts.filter((a) => a.accountRole === "CADET")),
+      summarizeAttempts(allAttempts.filter((a) => a.accountRole === "MENTOR")),
+      summarizeAttempts(allAttempts.filter((a) => a.accountRole === "OWNER")),
+    ]);
 
   return (
     <OwnerDashboardClient
@@ -226,7 +247,7 @@ export default async function OwnerPage() {
         questionCount: e._count.questions,
         attemptCount: e._count.attempts,
       }))}
-      questionCounts={{ total: questions.length, bySubject }}
+      questionCounts={{ total: totalQuestionsCount, bySubject }}
       initialAttempts={allAttempts.map((a) => ({
         id: a.id,
         examId: a.examId,
@@ -265,68 +286,36 @@ export default async function OwnerPage() {
         remainingSeconds: ev.remainingSeconds,
         createdAt: ev.createdAt.toISOString(),
       }))}
-      initialPublicationRequests={publicationRequests.map((r) => {
-        let previewQuestions: Array<{
-          subject: string;
-          topic: string;
-          questionEn: string;
-          questionHi: string;
-          explanationEn: string;
-          explanationImage: string | null;
-        }> = [];
-        try {
-          const parsed = JSON.parse(r.payloadJson);
-          if (Array.isArray(parsed?.questions)) {
-            previewQuestions = parsed.questions
-              .slice(0, 10)
-              .map((q: Record<string, string | null>) => ({
-                subject: q.subject || "",
-                topic: q.topic || "",
-                questionEn: q.questionEn || "",
-                questionHi: q.questionHi || "",
-                explanationEn: q.explanationEn || "",
-                explanationImage: q.explanationImage || null,
-              }));
-          }
-        } catch {}
-        return {
-          id: r.id,
-          packageId: r.packageId,
-          sourceExamId: r.sourceExamId,
-          sourceOrigin: r.sourceOrigin,
-          submittedBy: r.submittedBy,
-          submittedRole: r.submittedRole,
-          titleEn: r.titleEn,
-          titleHi: r.titleHi,
-          examType: r.examType,
-          examTrack: r.examTrack,
-          difficulty: r.difficulty,
-          durationMinutes: r.durationMinutes,
-          questionCount: r.questionCount,
-          checksum: r.checksum,
-          status: r.status,
-          publishedExamId: r.publishedExamId,
-          approvedBy: r.approvedBy,
-          approvedAt: r.approvedAt ? r.approvedAt.toISOString() : null,
-          publishedAt: r.publishedAt ? r.publishedAt.toISOString() : null,
-          notifiedCount: r.notifiedCount,
-          errorMessage: r.errorMessage,
-          retryCount: r.retryCount,
-          createdAt: r.createdAt.toISOString(),
-          previewQuestions,
-        };
-      })}
+      initialPublicationRequests={publicationRequests.map((r) => ({
+        id: r.id,
+        packageId: r.packageId,
+        sourceExamId: r.sourceExamId,
+        sourceOrigin: r.sourceOrigin,
+        submittedBy: r.submittedBy,
+        submittedRole: r.submittedRole,
+        titleEn: r.titleEn,
+        titleHi: r.titleHi,
+        examType: r.examType,
+        examTrack: r.examTrack,
+        difficulty: r.difficulty,
+        durationMinutes: r.durationMinutes,
+        questionCount: r.questionCount,
+        checksum: r.checksum,
+        status: r.status,
+        publishedExamId: r.publishedExamId,
+        approvedBy: r.approvedBy,
+        approvedAt: r.approvedAt ? r.approvedAt.toISOString() : null,
+        publishedAt: r.publishedAt ? r.publishedAt.toISOString() : null,
+        notifiedCount: r.notifiedCount,
+        errorMessage: r.errorMessage,
+        retryCount: r.retryCount,
+        createdAt: r.createdAt.toISOString(),
+      }))}
       analytics={{
-        overall: summarizeAttempts(allAttempts),
-        cadet: summarizeAttempts(
-          allAttempts.filter((a) => a.accountRole === "CADET")
-        ),
-        mentor: summarizeAttempts(
-          allAttempts.filter((a) => a.accountRole === "MENTOR")
-        ),
-        owner: summarizeAttempts(
-          allAttempts.filter((a) => a.accountRole === "OWNER")
-        ),
+        overall: overallAnalytics,
+        cadet: cadetAnalytics,
+        mentor: mentorAnalytics,
+        owner: ownerAnalytics,
       }}
     />
   );

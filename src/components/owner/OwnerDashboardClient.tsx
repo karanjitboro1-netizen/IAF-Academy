@@ -149,7 +149,7 @@ export interface OwnerPublicationRequestRow {
   errorMessage: string | null;
   retryCount: number;
   createdAt: string;
-  previewQuestions: Array<{
+  previewQuestions?: Array<{
     subject: string;
     topic: string;
     questionEn: string;
@@ -158,6 +158,13 @@ export interface OwnerPublicationRequestRow {
     explanationImage?: string | null;
   }>;
 }
+
+type PreviewQuestionItem = NonNullable<
+  OwnerPublicationRequestRow["previewQuestions"]
+>[number];
+
+const RESULTS_PER_PAGE = 20;
+const PAUSE_PER_PAGE = 20;
 
 interface OwnerDashboardProps {
   ownerName: string;
@@ -222,6 +229,17 @@ export function OwnerDashboardClient({
   );
   const [processingReqId, setProcessingReqId] = useState<string | null>(null);
   const [refreshingReqs, setRefreshingReqs] = useState(false);
+  const [previewByReqId, setPreviewByReqId] = useState<
+    Record<string, PreviewQuestionItem[]>
+  >({});
+  const [expandedPreviewIds, setExpandedPreviewIds] = useState<
+    Record<string, boolean>
+  >({});
+  const [loadingPreviewReqId, setLoadingPreviewReqId] = useState<string | null>(
+    null
+  );
+  const [resultsPage, setResultsPage] = useState(1);
+  const [pausePage, setPausePage] = useState(1);
   const [siteForm, setSiteForm] = useState(initialSiteSetting);
   const [secForm, setSecForm] = useState<OwnerSecuritySetting>(
     initialSecuritySetting
@@ -401,6 +419,41 @@ export function OwnerDashboardClient({
       }
     } finally {
       setRefreshingReqs(false);
+    }
+  }
+
+  async function handleTogglePackagePreview(reqId: string) {
+    if (expandedPreviewIds[reqId]) {
+      setExpandedPreviewIds((prev) => ({ ...prev, [reqId]: false }));
+      return;
+    }
+
+    if (previewByReqId[reqId]) {
+      setExpandedPreviewIds((prev) => ({ ...prev, [reqId]: true }));
+      return;
+    }
+
+    setLoadingPreviewReqId(reqId);
+    try {
+      const res = await fetch(`/api/owner/sync/packages/${reqId}`, {
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        notify(data.error || "Failed to load package preview.", true);
+        return;
+      }
+      setPreviewByReqId((prev) => ({
+        ...prev,
+        [reqId]: Array.isArray(data.previewQuestions)
+          ? data.previewQuestions
+          : [],
+      }));
+      setExpandedPreviewIds((prev) => ({ ...prev, [reqId]: true }));
+    } catch {
+      notify("Network error while loading package preview.", true);
+    } finally {
+      setLoadingPreviewReqId(null);
     }
   }
 
@@ -908,11 +961,12 @@ export function OwnerDashboardClient({
             <div className="flex flex-wrap gap-2">
               <select
                 value={roleFilter}
-                onChange={(e) =>
+                onChange={(e) => {
                   setRoleFilter(
                     e.target.value as "ALL" | "CADET" | "MENTOR" | "OWNER"
-                  )
-                }
+                  );
+                  setResultsPage(1);
+                }}
                 className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold"
               >
                 <option value="ALL">All Roles</option>
@@ -922,15 +976,16 @@ export function OwnerDashboardClient({
               </select>
               <select
                 value={statusFilter}
-                onChange={(e) =>
+                onChange={(e) => {
                   setStatusFilter(
                     e.target.value as
                       | "ALL"
                       | "COMPLETED"
                       | "IN_PROGRESS"
                       | "PAUSED"
-                  )
-                }
+                  );
+                  setResultsPage(1);
+                }}
                 className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold"
               >
                 <option value="ALL">All Statuses</option>
@@ -955,7 +1010,12 @@ export function OwnerDashboardClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredAttempts.map((a) => (
+                {filteredAttempts
+                  .slice(
+                    (resultsPage - 1) * RESULTS_PER_PAGE,
+                    resultsPage * RESULTS_PER_PAGE
+                  )
+                  .map((a) => (
                   <tr key={a.id} className="hover:bg-slate-50">
                     <td className="py-2.5 pr-3">
                       <div className="font-semibold text-slate-900">
@@ -1006,6 +1066,47 @@ export function OwnerDashboardClient({
               </tbody>
             </table>
           </div>
+          {filteredAttempts.length > RESULTS_PER_PAGE && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 text-xs text-slate-600">
+              <span>
+                Showing {(resultsPage - 1) * RESULTS_PER_PAGE + 1}–
+                {Math.min(resultsPage * RESULTS_PER_PAGE, filteredAttempts.length)} of{" "}
+                {filteredAttempts.length}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={resultsPage <= 1}
+                  onClick={() => setResultsPage((p) => Math.max(1, p - 1))}
+                  className="px-3 py-1 rounded-lg border border-slate-300 font-semibold disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <span>
+                  Page {resultsPage} of{" "}
+                  {Math.ceil(filteredAttempts.length / RESULTS_PER_PAGE)}
+                </span>
+                <button
+                  type="button"
+                  disabled={
+                    resultsPage >=
+                    Math.ceil(filteredAttempts.length / RESULTS_PER_PAGE)
+                  }
+                  onClick={() =>
+                    setResultsPage((p) =>
+                      Math.min(
+                        Math.ceil(filteredAttempts.length / RESULTS_PER_PAGE),
+                        p + 1
+                      )
+                    )
+                  }
+                  className="px-3 py-1 rounded-lg border border-slate-300 font-semibold disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1034,7 +1135,12 @@ export function OwnerDashboardClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {initialPauseHistory.map((ev) => (
+                  {initialPauseHistory
+                    .slice(
+                      (pausePage - 1) * PAUSE_PER_PAGE,
+                      pausePage * PAUSE_PER_PAGE
+                    )
+                    .map((ev) => (
                     <tr key={ev.id}>
                       <td className="py-2.5 pr-3 text-slate-600">
                         {formatDateIST(ev.createdAt, true)}
@@ -1068,6 +1174,47 @@ export function OwnerDashboardClient({
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {initialPauseHistory.length > PAUSE_PER_PAGE && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 text-xs text-slate-600">
+              <span>
+                Showing {(pausePage - 1) * PAUSE_PER_PAGE + 1}–
+                {Math.min(pausePage * PAUSE_PER_PAGE, initialPauseHistory.length)} of{" "}
+                {initialPauseHistory.length}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pausePage <= 1}
+                  onClick={() => setPausePage((p) => Math.max(1, p - 1))}
+                  className="px-3 py-1 rounded-lg border border-slate-300 font-semibold disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <span>
+                  Page {pausePage} of{" "}
+                  {Math.ceil(initialPauseHistory.length / PAUSE_PER_PAGE)}
+                </span>
+                <button
+                  type="button"
+                  disabled={
+                    pausePage >=
+                    Math.ceil(initialPauseHistory.length / PAUSE_PER_PAGE)
+                  }
+                  onClick={() =>
+                    setPausePage((p) =>
+                      Math.min(
+                        Math.ceil(initialPauseHistory.length / PAUSE_PER_PAGE),
+                        p + 1
+                      )
+                    )
+                  }
+                  className="px-3 py-1 rounded-lg border border-slate-300 font-semibold disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -1213,7 +1360,21 @@ export function OwnerDashboardClient({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={loadingPreviewReqId === req.id}
+                        onClick={() => handleTogglePackagePreview(req.id)}
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold disabled:opacity-60"
+                      >
+                        <span>
+                          {loadingPreviewReqId === req.id
+                            ? "Loading Preview..."
+                            : expandedPreviewIds[req.id]
+                            ? "Hide Preview"
+                            : "Preview Questions"}
+                        </span>
+                      </button>
                       {(req.status === "PENDING" || req.status === "FAILED") && (
                         <button
                           type="button"
@@ -1257,51 +1418,62 @@ export function OwnerDashboardClient({
                     </div>
                   </div>
 
-                  {req.previewQuestions.length > 0 && (
-                    <div className="bg-slate-50 rounded-lg p-3 border border-slate-100 space-y-1.5">
-                      <div className="text-[11px] font-semibold text-slate-600">
-                        Questions Preview ({req.previewQuestions.length} of {req.questionCount}):
-                      </div>
-                      {req.previewQuestions.map((pq, i) => (
-                        <div key={i} className="text-xs text-slate-700 space-y-2 border-b border-slate-200 pb-3 last:border-0">
-                          <div className="font-semibold text-slate-800">
-                            {i + 1}. [{pq.subject}] {pq.topic}
-                          </div>
-
-                          <div>
-                            <div className="font-semibold text-slate-500">Question (English)</div>
-                            <div className="whitespace-pre-wrap">{pq.questionEn}</div>
-                          </div>
-
-                          {pq.questionHi && (
-                            <div>
-                              <div className="font-semibold text-slate-500">प्रश्न (हिंदी)</div>
-                              <div className="whitespace-pre-wrap">{pq.questionHi}</div>
-                            </div>
-                          )}
-
-                          {pq.explanationEn && (
-                            <div>
-                              <div className="font-semibold text-emerald-700">Explanation</div>
-                              <div className="whitespace-pre-wrap">{pq.explanationEn}</div>
-                            </div>
-                          )}
-
-                          {pq.explanationImage && (
-                            <div className="pl-2">
-                              <div className="font-semibold text-slate-500 mb-1">Explanation Image</div>
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={pq.explanationImage}
-                                alt={`Explanation diagram ${i + 1}`}
-                                className="max-h-48 max-w-full rounded border border-slate-200 bg-white object-contain"
-                              />
-                            </div>
-                          )}
+                  {expandedPreviewIds[req.id] && (() => {
+                    const previewList =
+                      previewByReqId[req.id] ?? req.previewQuestions ?? [];
+                    if (previewList.length === 0) {
+                      return (
+                        <div className="bg-slate-50 rounded-lg p-3 border border-slate-100 text-xs text-slate-500">
+                          No preview questions available in this package.
                         </div>
-                      ))}
-                    </div>
-                  )}
+                      );
+                    }
+                    return (
+                      <div className="bg-slate-50 rounded-lg p-3 border border-slate-100 space-y-1.5">
+                        <div className="text-[11px] font-semibold text-slate-600">
+                          Questions Preview ({previewList.length} of {req.questionCount}):
+                        </div>
+                        {previewList.map((pq, i) => (
+                          <div key={i} className="text-xs text-slate-700 space-y-2 border-b border-slate-200 pb-3 last:border-0">
+                            <div className="font-semibold text-slate-800">
+                              {i + 1}. [{pq.subject}] {pq.topic}
+                            </div>
+
+                            <div>
+                              <div className="font-semibold text-slate-500">Question (English)</div>
+                              <div className="whitespace-pre-wrap">{pq.questionEn}</div>
+                            </div>
+
+                            {pq.questionHi && (
+                              <div>
+                                <div className="font-semibold text-slate-500">प्रश्न (हिंदी)</div>
+                                <div className="whitespace-pre-wrap">{pq.questionHi}</div>
+                              </div>
+                            )}
+
+                            {pq.explanationEn && (
+                              <div>
+                                <div className="font-semibold text-emerald-700">Explanation</div>
+                                <div className="whitespace-pre-wrap">{pq.explanationEn}</div>
+                              </div>
+                            )}
+
+                            {pq.explanationImage && (
+                              <div className="pl-2">
+                                <div className="font-semibold text-slate-500 mb-1">Explanation Image</div>
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={pq.explanationImage}
+                                  alt={`Explanation diagram ${i + 1}`}
+                                  className="max-h-48 max-w-full rounded border border-slate-200 bg-white object-contain"
+                                />
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               ))}
             </div>

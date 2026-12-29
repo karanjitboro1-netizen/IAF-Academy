@@ -14,39 +14,59 @@ export async function GET(request: Request) {
   const subject = searchParams.get("subject");
   const track = searchParams.get("track");
 
-  const exams = await prisma.exam.findMany({
-    where: {
-      isPublished: true,
-      ...(type ? { type } : {}),
-      ...(subject ? { subjectFilter: subject } : {}),
-      ...(track ? { examTrack: track } : {}),
-    },
-    include: {
-      questions: {
-        select: { sectionName: true },
-        orderBy: { orderIndex: "asc" },
+  const [exams, sectionGroups] = await Promise.all([
+    prisma.exam.findMany({
+      where: {
+        isPublished: true,
+        ...(type ? { type } : {}),
+        ...(subject ? { subjectFilter: subject } : {}),
+        ...(track ? { examTrack: track } : {}),
       },
-      attempts: {
-        where: { userId: session.userId },
-        orderBy: { startedAt: "desc" },
-        select: {
-          id: true,
-          status: true,
-          score: true,
-          maxScore: true,
-          percentage: true,
-          submittedAt: true,
-          startedAt: true,
+      select: {
+        id: true,
+        titleEn: true,
+        titleHi: true,
+        descriptionEn: true,
+        descriptionHi: true,
+        type: true,
+        subjectFilter: true,
+        examTrack: true,
+        difficulty: true,
+        durationMinutes: true,
+        marksPerCorrect: true,
+        negativeMarks: true,
+        scheduledDate: true,
+        _count: { select: { questions: true } },
+        attempts: {
+          where: { userId: session.userId },
+          orderBy: { startedAt: "desc" },
+          select: {
+            id: true,
+            status: true,
+            score: true,
+            maxScore: true,
+            percentage: true,
+            submittedAt: true,
+            startedAt: true,
+          },
         },
       },
-    },
-    orderBy: [{ type: "asc" }, { scheduledDate: "desc" }, { createdAt: "desc" }],
-  });
+      orderBy: [{ type: "asc" }, { scheduledDate: "desc" }, { createdAt: "desc" }],
+    }),
+    prisma.examQuestion.groupBy({
+      by: ["examId", "sectionName"],
+    }),
+  ]);
+
+  const sectionsByExam = new Map<string, string[]>();
+  for (const g of sectionGroups) {
+    const arr = sectionsByExam.get(g.examId) || [];
+    arr.push(g.sectionName);
+    sectionsByExam.set(g.examId, arr);
+  }
 
   const payload = exams.map((exam) => {
-    const sections = Array.from(
-      new Set(exam.questions.map((q) => q.sectionName))
-    );
+    const sections = sectionsByExam.get(exam.id) || [];
     const latestAttempt = exam.attempts[0];
 
 const inProgress =
@@ -76,7 +96,7 @@ const completed = exam.attempts.filter(
       marksPerCorrect: exam.marksPerCorrect,
       negativeMarks: exam.negativeMarks,
       scheduledDate: exam.scheduledDate,
-      questionCount: exam.questions.length,
+      questionCount: exam._count.questions,
       sections,
       inProgressAttemptId: inProgress?.id ?? null,
       attemptCount: completed.length,

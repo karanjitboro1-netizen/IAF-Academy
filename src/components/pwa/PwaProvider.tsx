@@ -75,6 +75,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
 
   const catalogVersionRef = useRef<number | null>(null);
   const userTriggeredUpdateRef = useRef(false);
+  const lastCheckAtRef = useRef<number>(0);
 
   const verifyConnectivity = useCallback(async (showSpinner = false) => {
     if (showSpinner) setCheckingConnection(true);
@@ -202,6 +203,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     setPushSupported(canPush);
 
     // Reliable connectivity probe instead of trusting navigator.onLine blindly
+    lastCheckAtRef.current = Date.now();
     verifyConnectivity(false);
     checkCatalogSync();
     if (canPush && Notification.permission === "granted") {
@@ -248,12 +250,16 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     };
 
     const checkForUpdates = () => {
-      if (document.visibilityState === "visible") {
-        registration?.update().catch(() => {});
-        verifyConnectivity(false).then((ok) => {
-          if (ok) checkCatalogSync();
-        });
-      }
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      // Cooldown prevents duplicate back-to-back requests from simultaneous focus + visibilitychange events
+      if (now - lastCheckAtRef.current < 15_000) return;
+      lastCheckAtRef.current = now;
+
+      registration?.update().catch(() => {});
+      verifyConnectivity(false).then((ok) => {
+        if (ok) checkCatalogSync();
+      });
     };
 
     const onUpdateFound = () => {
@@ -309,6 +315,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
 
     const syncInterval = setInterval(() => {
       if (document.visibilityState === "visible") {
+        lastCheckAtRef.current = Date.now();
         checkCatalogSync();
       }
     }, 30_000);
