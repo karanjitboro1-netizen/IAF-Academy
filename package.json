@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "node scripts/ensure-prisma-client.mjs && next dev",
     "build": "node scripts/build-prod.mjs",
-    "start": "next start",
+    "start": "node scripts/ensure-prisma-client.mjs --prod && next start",
     "lint": "eslint",
     "db:push": "prisma db push",
     "db:push:postgres": "prisma db push --schema=prisma/schema.postgres.prisma",

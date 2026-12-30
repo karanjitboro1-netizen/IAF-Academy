@@ -1,12 +1,13 @@
 ﻿import { NextResponse } from "next/server";
 import { del } from "@vercel/blob";
+import { triggerAutoSync } from "@/lib/content-sync";
 import { requireOwnerSession } from "@/lib/rbac";
 import { prisma } from "@/lib/db";
 
 export const runtime = "nodejs";
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string; photoId: string }> }
 ) {
   const auth = await requireOwnerSession();
@@ -34,12 +35,16 @@ export async function DELETE(
 
       await prisma.iafKnowledgeItem.update({
         where: { id },
-        data: { imageUrl: null },
+        data: { imageUrl: null, updatedAt: new Date() },
       });
     } else {
       const photo = await prisma.iafKnowledgeImage.findFirst({
         where: { id: photoId, itemId: id },
-        select: { id: true, imageUrl: true },
+        select: {
+          id: true,
+          imageUrl: true,
+          item: { select: { imageUrl: true } },
+        },
       });
 
       if (!photo) {
@@ -51,13 +56,18 @@ export async function DELETE(
 
       imageUrl = photo.imageUrl;
 
-      await prisma.iafKnowledgeImage.delete({
-        where: { id: photo.id },
-      });
+      await prisma.$transaction(async (tx) => {
+        await tx.iafKnowledgeImage.delete({
+          where: { id: photo.id },
+        });
 
-      await prisma.iafKnowledgeItem.updateMany({
-        where: { id, imageUrl },
-        data: { imageUrl: null },
+        await tx.iafKnowledgeItem.update({
+          where: { id },
+          data: {
+            updatedAt: new Date(),
+            ...(photo.item.imageUrl === imageUrl ? { imageUrl: null } : {}),
+          },
+        });
       });
     }
 
@@ -73,7 +83,14 @@ export async function DELETE(
       await del(imageUrl);
     }
 
-    return NextResponse.json({ ok: true });
+    const sync = await triggerAutoSync({
+      entityType: "AIRCRAFT",
+      entityIds: [id],
+      actor: auth.session,
+      request,
+    });
+
+    return NextResponse.json({ ok: true, sync });
   } catch {
     return NextResponse.json(
       { error: "Could not remove photo. Please try again." },

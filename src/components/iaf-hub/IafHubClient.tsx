@@ -249,6 +249,23 @@ export function IafHubClient({
       cancelled = true;
     };
   }, [tab, sectionRetryTick, t]);
+
+  useEffect(() => {
+    const onCatalogUpdated = () => {
+      loadedSectionsRef.current.COMMANDS = false;
+      loadedSectionsRef.current.FLEET = false;
+      loadedSectionsRef.current.HISTORY = false;
+      loadedSectionsRef.current.ROADMAP = false;
+      if (tab === "COMMANDS" || tab === "FLEET" || tab === "HISTORY" || tab === "ROADMAP") {
+        setSectionRetryTick((prev) => prev + 1);
+      }
+      router.refresh();
+    };
+    window.addEventListener("iaf:catalog-updated", onCatalogUpdated);
+    return () => {
+      window.removeEventListener("iaf:catalog-updated", onCatalogUpdated);
+    };
+  }, [router, tab]);
   const [selectedAircraftCategory, setSelectedAircraftCategory] = useState<string | null>(null);
   const [selectedAircraftId, setSelectedAircraftId] = useState<string | null>(null);
   const [selectedOperationCategory, setSelectedOperationCategory] = useState<string | null>(null);

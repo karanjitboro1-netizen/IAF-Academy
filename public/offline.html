@@ -104,17 +104,24 @@
           var controller = new AbortController();
           var timer = setTimeout(function () {
             controller.abort();
-          }, 3500);
+          }, 6000);
           var res = await fetch("/api/health", {
             method: "GET",
             cache: "no-store",
             signal: controller.signal,
           });
           clearTimeout(timer);
-          if (res.ok || res.status > 0) {
+          var data = await res.json().catch(function () {
+            return null;
+          });
+          if (res.ok && (!data || data.ok !== false)) {
             if (status) status.textContent = "Connection restored! Reloading...";
             window.location.reload();
             return;
+          }
+          if (manual && status && res.status >= 500) {
+            status.textContent =
+              "Server reached, waiting for database readiness...";
           }
         } catch (err) {
           if (manual && status) {

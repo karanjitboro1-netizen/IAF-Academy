@@ -63,6 +63,7 @@ async function main() {
     iafRanks: 0,
     iafOperations: 0,
     iafRoadmapItems: 0,
+    contentSyncItems: 0,
   };
 
   for (const s of data.siteSettings || []) {
@@ -273,6 +274,17 @@ async function main() {
     if (!exists) {
       await prisma.iafOperation.create({ data: item });
       inserted.iafOperations++;
+    }
+  }
+
+  for (const item of data.contentSyncItems || []) {
+    const exists = await prisma.contentSyncItem.findUnique({
+      where: { id: item.id },
+    });
+
+    if (!exists) {
+      await prisma.contentSyncItem.create({ data: item });
+      inserted.contentSyncItems++;
     }
   }
 

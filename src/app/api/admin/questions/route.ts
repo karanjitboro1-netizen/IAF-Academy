@@ -3,6 +3,7 @@ import { requireAdminOrMentorPermission } from "@/lib/rbac";
 import { prisma } from "@/lib/db";
 import { safeParseOptions } from "@/lib/constants";
 import { validateExplanationImage } from "@/lib/exam-validation";
+import { triggerAutoSync } from "@/lib/content-sync";
 
 interface QuestionInput {
   subject: string;
@@ -131,5 +132,15 @@ export async function POST(request: Request) {
     )
   );
 
-  return NextResponse.json({ ok: true, count: created.length });
+  return NextResponse.json({
+    ok: true,
+    count: created.length,
+    questionIds: created.map((q) => q.id),
+    sync: await triggerAutoSync({
+      entityType: "QUESTION",
+      entityIds: created.map((q) => q.id),
+      actor: auth.session,
+      request,
+    }),
+  });
 }

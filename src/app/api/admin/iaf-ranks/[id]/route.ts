@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { triggerAutoSync } from "@/lib/content-sync";
 import { requireOwnerSession } from "@/lib/rbac";
 import { prisma } from "@/lib/db";
 
@@ -86,7 +87,13 @@ export async function PATCH(
 
   try {
     const item = await prisma.iafRank.update({ where: { id }, data });
-    return NextResponse.json({ ok: true, item });
+    const sync = await triggerAutoSync({
+      entityType: "RANK",
+      entityIds: [item.id],
+      actor: auth.session,
+      request,
+    });
+    return NextResponse.json({ ok: true, item, sync });
   } catch {
     return NextResponse.json({ error: "IAF Rank not found." }, { status: 404 });
   }

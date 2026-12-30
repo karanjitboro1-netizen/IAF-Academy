@@ -386,6 +386,36 @@ interface AdminIafRoadmapItem {
   isActive: boolean;
 }
 
+interface ContentSyncQueueRow {
+  id: string;
+  entityType: string;
+  entityId: string;
+  action: string;
+  actorUsername: string;
+  actorRole: string;
+  title: string;
+  status: "PENDING" | "SYNCING" | "SYNCED" | "FAILED" | string;
+  retryCount: number;
+  lastError: string | null;
+  syncedAt: string | null;
+  updatedAt: string;
+}
+
+interface ContentSyncStatusState {
+  isProductionRuntime: boolean;
+  productionUrl: string;
+  summary: {
+    pending: number;
+    syncing: number;
+    synced: number;
+    failed: number;
+    lastSyncedAt: string | null;
+    lastSyncedTitle: string | null;
+    lastSyncedModule: string | null;
+  };
+  items: ContentSyncQueueRow[];
+}
+
 interface AdminProps {
   userRole: "OWNER" | "MENTOR";
   isProductionRuntime: boolean;
@@ -724,6 +754,11 @@ export function AdminClient({
   const [prodCreds, setProdCreds] = useState({ username: "", password: "" });
   const [message, setMessage] = useState<string>("");
   const [error, setError] = useState<string>("");
+  const [contentSyncStatus, setContentSyncStatus] =
+    useState<ContentSyncStatusState | null>(null);
+  const [loadingSyncStatus, setLoadingSyncStatus] = useState(false);
+  const [flushingContentSync, setFlushingContentSync] = useState(false);
+  const [showSyncDetails, setShowSyncDetails] = useState(false);
 
   // Filters for question list
   const [filterSubject, setFilterSubject] = useState("ALL");
@@ -811,6 +846,124 @@ export function AdminClient({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
+
+  async function loadContentSyncStatus() {
+    setLoadingSyncStatus(true);
+    try {
+      const res = await fetch("/api/sync/content/status", { cache: "no-store" });
+      const data = (await res.json().catch(() => null)) as ContentSyncStatusState | null;
+      if (res.ok && data) {
+        setContentSyncStatus(data);
+      }
+    } catch {
+      // Keep previous status panel state on transient error
+    } finally {
+      setLoadingSyncStatus(false);
+    }
+  }
+
+  async function flushPendingSyncQueue(silent = false) {
+    if (isProductionRuntime) return;
+    setFlushingContentSync(true);
+    try {
+      const res = await fetch("/api/sync/content/flush", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ignoreBackoff: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      await loadContentSyncStatus();
+      if (!silent) {
+        if (data.failed > 0) {
+          notify(
+            `Sync completed with ${data.failed} failure(s): ${data.lastError || "Check connection."}`,
+            true
+          );
+        } else if (data.synced > 0) {
+          notify(`Synced ${data.synced} queued item(s) to Vercel Production.`);
+        } else {
+          notify("All local changes are already synced with Vercel Production.");
+        }
+      }
+    } catch {
+      if (!silent) {
+        notify("Network unavailable while flushing sync queue.", true);
+      }
+    } finally {
+      setFlushingContentSync(false);
+    }
+  }
+
+  function notifyWithSync(
+    baseMsg: string,
+    sync?: {
+      triggered?: boolean;
+      status?: string;
+      lastError?: string | null;
+    }
+  ) {
+    if (sync?.triggered) {
+      void loadContentSyncStatus();
+      if (sync.status === "FAILED" || sync.status === "PENDING") {
+        notify(
+          `${baseMsg} Saved locally, but Vercel sync ${sync.status}: ${
+            sync.lastError || "queued for automatic retry"
+          }`,
+          true
+        );
+        return;
+      }
+      if (sync.status === "SYNCED") {
+        notify(`${baseMsg} Synced to Vercel Production.`);
+        return;
+      }
+    }
+    notify(baseMsg);
+  }
+
+  const lastAutoRetryAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    void loadContentSyncStatus();
+    if (!isProductionRuntime) {
+      lastAutoRetryAtRef.current = Date.now();
+      void flushPendingSyncQueue(true);
+    }
+    const triggerQueuedRetry = () => {
+      if (isProductionRuntime) return;
+      if (document.visibilityState === "hidden") return;
+      const now = Date.now();
+      if (now - lastAutoRetryAtRef.current < 15_000) return;
+      lastAutoRetryAtRef.current = now;
+      void flushPendingSyncQueue(true);
+    };
+    window.addEventListener("online", triggerQueuedRetry);
+    window.addEventListener("focus", triggerQueuedRetry);
+    document.addEventListener("visibilitychange", triggerQueuedRetry);
+    return () => {
+      window.removeEventListener("online", triggerQueuedRetry);
+      window.removeEventListener("focus", triggerQueuedRetry);
+      document.removeEventListener("visibilitychange", triggerQueuedRetry);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const hasQueuedSyncWork =
+    !isProductionRuntime &&
+    ((contentSyncStatus?.summary.pending ?? 0) > 0 ||
+      (contentSyncStatus?.summary.failed ?? 0) > 0 ||
+      (contentSyncStatus?.summary.syncing ?? 0) > 0);
+
+  useEffect(() => {
+    if (!hasQueuedSyncWork) return;
+    const retryTimer = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      lastAutoRetryAtRef.current = Date.now();
+      void flushPendingSyncQueue(true);
+    }, 30_000);
+    return () => clearInterval(retryTimer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasQueuedSyncWork]);
 
   // Add single question state
   const [qForm, setQForm] = useState({
@@ -1132,7 +1285,7 @@ export function AdminClient({
           }
         );
 
-        const uploadData = await uploadRes.json();
+        const uploadData = await uploadRes.json().catch(() => ({}));
 
         if (!uploadRes.ok || !uploadData.url) {
           notify(uploadData.error || `Upload failed: ${file.name}`, true);
@@ -1189,7 +1342,10 @@ export function AdminClient({
       }
       await reloadIafKnowledge();
       resetIafForm();
-      notify(isEditing ? "Aircraft entry updated." : "Aircraft entry added.");
+      notifyWithSync(
+        isEditing ? "Aircraft entry updated." : "Aircraft entry added.",
+        data.sync
+      );
     } catch {
       notify("Network error while saving aircraft entry.", true);
     }
@@ -1207,7 +1363,7 @@ export function AdminClient({
         `/api/admin/iaf-knowledge/${itemId}/photos/${photoId}`,
         { method: "DELETE" }
       );
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
         notify(data.error || "Could not remove photo.", true);
@@ -1216,7 +1372,7 @@ export function AdminClient({
 
       await reloadIafKnowledge();
       setPreviewIafPhoto(null);
-      notify("Photo removed successfully.");
+      notifyWithSync("Photo removed successfully.", data.sync);
     } catch {
       notify("Network error while removing photo.", true);
     }
@@ -1228,7 +1384,7 @@ export function AdminClient({
       const res = await fetch(`/api/admin/iaf-knowledge/${id}`, {
         method: "DELETE",
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         setIafKnowledgeItems((prev) => prev.filter((item) => item.id !== id));
@@ -1302,7 +1458,7 @@ export function AdminClient({
         }
       );
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
         notify(data.error || "Could not save Motto & Facts item.", true);
@@ -1311,7 +1467,10 @@ export function AdminClient({
 
       await reloadIafOverview();
       resetOverviewForm();
-      notify(isEditing ? "Motto & Facts item updated." : "Motto & Facts item added.");
+      notifyWithSync(
+        isEditing ? "Motto & Facts item updated." : "Motto & Facts item added.",
+        data.sync
+      );
     } catch {
       notify("Network error while saving Motto & Facts.", true);
     }
@@ -1324,7 +1483,7 @@ export function AdminClient({
       const res = await fetch(`/api/admin/iaf-overview/${id}`, {
         method: "DELETE",
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         setIafOverviewItems((prev) => prev.filter((item) => item.id !== id));
@@ -1345,7 +1504,7 @@ export function AdminClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isActive: !item.isActive }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         setIafOverviewItems((prev) =>
@@ -1353,7 +1512,10 @@ export function AdminClient({
             entry.id === item.id ? data.item : entry
           )
         );
-        notify(item.isActive ? "Item deactivated." : "Item activated.");
+        notifyWithSync(
+          item.isActive ? "Item deactivated." : "Item activated.",
+          data.sync
+        );
       } else {
         notify(data.error || "Could not update item status.", true);
       }
@@ -1425,7 +1587,7 @@ export function AdminClient({
         }
       );
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
         notify(data.error || "Could not save IAF Command.", true);
@@ -1434,7 +1596,10 @@ export function AdminClient({
 
       await reloadIafCommands();
       resetIafCommandForm();
-      notify(isEditing ? "IAF Command updated." : "IAF Command added.");
+      notifyWithSync(
+        isEditing ? "IAF Command updated." : "IAF Command added.",
+        data.sync
+      );
     } catch {
       notify("Network error while saving IAF Command.", true);
     }
@@ -1447,7 +1612,7 @@ export function AdminClient({
       const res = await fetch(`/api/admin/iaf-commands/${id}`, {
         method: "DELETE",
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         setIafCommands((prev) => prev.filter((item) => item.id !== id));
@@ -1468,13 +1633,16 @@ export function AdminClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isActive: !item.isActive }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         setIafCommands((prev) =>
           prev.map((entry) => entry.id === item.id ? data.item : entry)
         );
-        notify(item.isActive ? "Command deactivated." : "Command activated.");
+        notifyWithSync(
+          item.isActive ? "Command deactivated." : "Command activated.",
+          data.sync
+        );
       } else {
         notify(data.error || "Could not update Command status.", true);
       }
@@ -1580,7 +1748,7 @@ export function AdminClient({
           body: JSON.stringify(iafOperationForm),
         }
       );
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
         notify(data.error || "Could not save IAF Operation.", true);
@@ -1589,7 +1757,10 @@ export function AdminClient({
 
       await reloadIafOperations();
       resetIafOperationForm();
-      notify(isEditing ? "IAF Operation updated." : "IAF Operation added.");
+      notifyWithSync(
+        isEditing ? "IAF Operation updated." : "IAF Operation added.",
+        data.sync
+      );
     } catch {
       notify("Network error while saving IAF Operation.", true);
     }
@@ -1602,7 +1773,7 @@ export function AdminClient({
       const res = await fetch(`/api/admin/iaf-operations/${id}`, {
         method: "DELETE",
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         setIafOperations((prev) => prev.filter((item) => item.id !== id));
@@ -1623,13 +1794,16 @@ export function AdminClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isActive: !item.isActive }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         setIafOperations((prev) =>
           prev.map((entry) => entry.id === item.id ? data.item : entry)
         );
-        notify(item.isActive ? "Operation deactivated." : "Operation activated.");
+        notifyWithSync(
+          item.isActive ? "Operation deactivated." : "Operation activated.",
+          data.sync
+        );
       } else {
         notify(data.error || "Could not update Operation status.", true);
       }
@@ -1694,7 +1868,7 @@ export function AdminClient({
           body: JSON.stringify(iafRankForm),
         }
       );
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
         notify(data.error || "Could not save IAF Rank.", true);
@@ -1703,7 +1877,10 @@ export function AdminClient({
 
       await reloadIafRanks();
       resetIafRankForm();
-      notify(isEditing ? "IAF Rank updated." : "IAF Rank added.");
+      notifyWithSync(
+        isEditing ? "IAF Rank updated." : "IAF Rank added.",
+        data.sync
+      );
     } catch {
       notify("Network error while saving IAF Rank.", true);
     }
@@ -1715,7 +1892,7 @@ export function AdminClient({
       const res = await fetch(`/api/admin/iaf-ranks/${id}`, {
         method: "DELETE",
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         setIafRanks((prev) => prev.filter((item) => item.id !== id));
@@ -1736,13 +1913,16 @@ export function AdminClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isActive: !item.isActive }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         setIafRanks((prev) =>
           prev.map((entry) => entry.id === item.id ? data.item : entry)
         );
-        notify(item.isActive ? "Rank deactivated." : "Rank activated.");
+        notifyWithSync(
+          item.isActive ? "Rank deactivated." : "Rank activated.",
+          data.sync
+        );
       } else {
         notify(data.error || "Could not update Rank status.", true);
       }
@@ -1815,7 +1995,7 @@ export function AdminClient({
         method: "POST",
         body: formData,
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.url) {
         notify(data.error || "Image upload failed.", true);
         return;
@@ -1847,7 +2027,7 @@ export function AdminClient({
           }),
         }
       );
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
         notify(data.error || "Could not save Career Roadmap item.", true);
@@ -1856,7 +2036,10 @@ export function AdminClient({
 
       await reloadIafRoadmap();
       resetIafRoadmapForm();
-      notify(isEditing ? "Career Roadmap item updated." : "Career Roadmap item added.");
+      notifyWithSync(
+        isEditing ? "Career Roadmap item updated." : "Career Roadmap item added.",
+        data.sync
+      );
     } catch {
       notify("Network error while saving Career Roadmap item.", true);
     }
@@ -1869,7 +2052,7 @@ export function AdminClient({
       const res = await fetch(`/api/admin/iaf-roadmap/${id}`, {
         method: "DELETE",
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         setIafRoadmapItems((prev) => prev.filter((item) => item.id !== id));
@@ -1890,13 +2073,16 @@ export function AdminClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isActive: !item.isActive }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         setIafRoadmapItems((prev) =>
           prev.map((entry) => (entry.id === item.id ? data.item : entry))
         );
-        notify(item.isActive ? "Roadmap item deactivated." : "Roadmap item activated.");
+        notifyWithSync(
+          item.isActive ? "Roadmap item deactivated." : "Roadmap item activated.",
+          data.sync
+        );
       } else {
         notify(data.error || "Could not update Roadmap status.", true);
       }
@@ -1918,11 +2104,11 @@ export function AdminClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sortOrder: nextOrder }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         await reloadIafRoadmap();
-        notify("Display order updated.");
+        notifyWithSync("Display order updated.", data.sync);
       } else {
         notify(data.error || "Could not update display order.", true);
       }
@@ -1933,55 +2119,59 @@ export function AdminClient({
 
   async function handleAddQuestion(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/admin/questions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        question: {
-          subject: qForm.subject,
-          topic: qForm.topic,
-          difficulty: qForm.difficulty,
-          examTrack: qForm.examTrack,
-          questionEn: qForm.questionEn,
-          questionHi: qForm.questionHi || qForm.questionEn,
-          optionsEn: [qForm.optEn0, qForm.optEn1, qForm.optEn2, qForm.optEn3],
-          optionsHi: [
-            qForm.optHi0 || qForm.optEn0,
-            qForm.optHi1 || qForm.optEn1,
-            qForm.optHi2 || qForm.optEn2,
-            qForm.optHi3 || qForm.optEn3,
-          ],
-          correctOption: Number(qForm.correctOption),
-          explanationEn: qForm.explanationEn,
-          explanationHi: qForm.explanationHi || qForm.explanationEn,
-          explanationImage: qForm.explanationImage.trim() || null,
-        },
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      notify(data.error || "Failed to add question", true);
-      return;
+    try {
+      const res = await fetch("/api/admin/questions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: {
+            subject: qForm.subject,
+            topic: qForm.topic,
+            difficulty: qForm.difficulty,
+            examTrack: qForm.examTrack,
+            questionEn: qForm.questionEn,
+            questionHi: qForm.questionHi || qForm.questionEn,
+            optionsEn: [qForm.optEn0, qForm.optEn1, qForm.optEn2, qForm.optEn3],
+            optionsHi: [
+              qForm.optHi0 || qForm.optEn0,
+              qForm.optHi1 || qForm.optEn1,
+              qForm.optHi2 || qForm.optEn2,
+              qForm.optHi3 || qForm.optEn3,
+            ],
+            correctOption: Number(qForm.correctOption),
+            explanationEn: qForm.explanationEn,
+            explanationHi: qForm.explanationHi || qForm.explanationEn,
+            explanationImage: qForm.explanationImage.trim() || null,
+          },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        notify(data.error || "Failed to add question", true);
+        return;
+      }
+      notifyWithSync("Question added to the bank!", data.sync);
+      setQForm((prev) => ({
+        ...prev,
+        topic: "",
+        questionEn: "",
+        questionHi: "",
+        optEn0: "",
+        optEn1: "",
+        optEn2: "",
+        optEn3: "",
+        optHi0: "",
+        optHi1: "",
+        optHi2: "",
+        optHi3: "",
+        explanationEn: "",
+        explanationHi: "",
+        explanationImage: "",
+      }));
+      await reloadQuestions();
+    } catch {
+      notify("Network error while adding question.", true);
     }
-    notify("Question added to the bank!");
-    setQForm((prev) => ({
-      ...prev,
-      topic: "",
-      questionEn: "",
-      questionHi: "",
-      optEn0: "",
-      optEn1: "",
-      optEn2: "",
-      optEn3: "",
-      optHi0: "",
-      optHi1: "",
-      optHi2: "",
-      optHi3: "",
-      explanationEn: "",
-      explanationHi: "",
-      explanationImage: "",
-    }));
-    await reloadQuestions();
   }
 
   async function handleBulkImport() {
@@ -1996,26 +2186,37 @@ export function AdminClient({
       notify("Bulk JSON must be an array [ ... ] of questions.", true);
       return;
     }
-    const res = await fetch("/api/admin/questions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ questions: parsed }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      notify(data.error || "Bulk import failed", true);
-      return;
+    try {
+      const res = await fetch("/api/admin/questions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ questions: parsed }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        notify(data.error || "Bulk import failed", true);
+        return;
+      }
+      notifyWithSync(`Imported ${data.count} questions successfully!`, data.sync);
+      setBulkJson("");
+      await reloadQuestions();
+    } catch {
+      notify("Network error during bulk question import.", true);
     }
-    notify(`Imported ${data.count} questions successfully!`);
-    setBulkJson("");
-    await reloadQuestions();
   }
 
   async function handleDeleteQuestion(id: string) {
-    const res = await fetch(`/api/admin/questions/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      setQuestions((prev) => prev.filter((q) => q.id !== id));
-      notify("Question deleted.");
+    try {
+      const res = await fetch(`/api/admin/questions/${id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setQuestions((prev) => prev.filter((q) => q.id !== id));
+        notify("Question deleted.");
+      } else {
+        notify(data.error || "Failed to delete question.", true);
+      }
+    } catch {
+      notify("Network error while deleting question.", true);
     }
   }
 
@@ -2086,41 +2287,46 @@ async function handleExplanationFileSelect(
   async function handleUpdateQuestion(e: React.FormEvent) {
     e.preventDefault();
     if (!editingId) return;
-    const res = await fetch(`/api/admin/questions/${editingId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        subject: editForm.subject,
-        topic: editForm.topic,
-        difficulty: editForm.difficulty,
-        examTrack: editForm.examTrack,
-        questionEn: editForm.questionEn,
-        questionHi: editForm.questionHi || editForm.questionEn,
-        optionsEn: [
-          editForm.optEn0,
-          editForm.optEn1,
-          editForm.optEn2,
-          editForm.optEn3,
-        ],
-        optionsHi: [
-          editForm.optHi0 || editForm.optEn0,
-          editForm.optHi1 || editForm.optEn1,
-          editForm.optHi2 || editForm.optEn2,
-          editForm.optHi3 || editForm.optEn3,
-        ],
-        correctOption: Number(editForm.correctOption),
-        explanationEn: editForm.explanationEn,
-        explanationHi: editForm.explanationHi || editForm.explanationEn,
-        explanationImage: editForm.explanationImage.trim() || null,
-      }),
-    });
-    if (!res.ok) {
-      notify("Failed to update question.", true);
-      return;
+    try {
+      const res = await fetch(`/api/admin/questions/${editingId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          subject: editForm.subject,
+          topic: editForm.topic,
+          difficulty: editForm.difficulty,
+          examTrack: editForm.examTrack,
+          questionEn: editForm.questionEn,
+          questionHi: editForm.questionHi || editForm.questionEn,
+          optionsEn: [
+            editForm.optEn0,
+            editForm.optEn1,
+            editForm.optEn2,
+            editForm.optEn3,
+          ],
+          optionsHi: [
+            editForm.optHi0 || editForm.optEn0,
+            editForm.optHi1 || editForm.optEn1,
+            editForm.optHi2 || editForm.optEn2,
+            editForm.optHi3 || editForm.optEn3,
+          ],
+          correctOption: Number(editForm.correctOption),
+          explanationEn: editForm.explanationEn,
+          explanationHi: editForm.explanationHi || editForm.explanationEn,
+          explanationImage: editForm.explanationImage.trim() || null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        notify(data.error || "Failed to update question.", true);
+        return;
+      }
+      setEditingId(null);
+      notifyWithSync("Question updated successfully!", data.sync);
+      await reloadQuestions();
+    } catch {
+      notify("Network error while updating question.", true);
     }
-    setEditingId(null);
-    notify("Question updated successfully!");
-    await reloadQuestions();
   }
 
   function toggleExamSubject(code: string) {
@@ -2135,69 +2341,99 @@ async function handleExplanationFileSelect(
 
   async function handleCreateExam(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/admin/exams", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...eForm,
-        subjectFilter:
-          eForm.type === "SUBJECT" ? eForm.subjectFilter || "HINDI" : null,
-        selectedSubjects:
-          eForm.type === "SUBJECT"
-            ? [eForm.subjectFilter || "HINDI"]
-            : eForm.selectedSubjects,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      notify(data.error || "Failed to create exam", true);
-      return;
+    try {
+      const res = await fetch("/api/admin/exams", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...eForm,
+          subjectFilter:
+            eForm.type === "SUBJECT" ? eForm.subjectFilter || "HINDI" : null,
+          selectedSubjects:
+            eForm.type === "SUBJECT"
+              ? [eForm.subjectFilter || "HINDI"]
+              : eForm.selectedSubjects,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        notify(data.error || "Failed to create exam", true);
+        return;
+      }
+      notifyWithSync("New examination created & published!", data.sync);
+      setEForm((prev) => ({
+        ...prev,
+        titleEn: "",
+        titleHi: "",
+        descriptionEn: "",
+        descriptionHi: "",
+      }));
+      await reloadExams();
+    } catch {
+      notify("Network error while creating examination.", true);
     }
-    notify("New examination created & published!");
-    setEForm((prev) => ({
-      ...prev,
-      titleEn: "",
-      titleHi: "",
-      descriptionEn: "",
-      descriptionHi: "",
-    }));
-    await reloadExams();
   }
 
   async function handleTogglePublish(exam: AdminExam) {
-    const res = await fetch(`/api/admin/exams/${exam.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isPublished: !exam.isPublished }),
-    });
-    if (res.ok) {
-      setExams((prev) =>
-        prev.map((x) =>
-          x.id === exam.id ? { ...x, isPublished: !exam.isPublished } : x
-        )
-      );
+    try {
+      const res = await fetch(`/api/admin/exams/${exam.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isPublished: !exam.isPublished }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setExams((prev) =>
+          prev.map((x) =>
+            x.id === exam.id ? { ...x, isPublished: !exam.isPublished } : x
+          )
+        );
+        notifyWithSync(
+          !exam.isPublished ? "Examination published." : "Examination moved to Draft.",
+          data.sync
+        );
+      } else {
+        notify(data.error || "Failed to update publication status.", true);
+      }
+    } catch {
+      notify("Network error while updating publication status.", true);
     }
   }
 
   async function handleDeleteExam(id: string) {
-    const res = await fetch(`/api/admin/exams/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      setExams((prev) => prev.filter((x) => x.id !== id));
-      notify("Exam deleted.");
+    try {
+      const res = await fetch(`/api/admin/exams/${id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setExams((prev) => prev.filter((x) => x.id !== id));
+        notify("Exam deleted.");
+      } else {
+        notify(data.error || "Failed to delete examination.", true);
+      }
+    } catch {
+      notify("Network error while deleting examination.", true);
     }
   }
 
   async function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/admin/settings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(settingForm),
-    });
-    if (res.ok) {
-      notify("Academy settings updated! Reload to see updated Cadet name.");
-    } else {
-      notify("Failed to update settings.", true);
+    try {
+      const res = await fetch("/api/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(settingForm),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notifyWithSync(
+          "Academy settings updated! Reload to see updated Cadet name.",
+          data.sync
+        );
+      } else {
+        notify(data.error || "Failed to update settings.", true);
+      }
+    } catch {
+      notify("Network error while updating settings.", true);
     }
   }
 
@@ -2207,7 +2443,7 @@ async function handleExplanationFileSelect(
       const res = await fetch("/api/admin/sync/submit?refresh=1", {
         cache: "no-store",
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || "Could not refresh Production status.");
       }
@@ -2250,7 +2486,7 @@ async function handleExplanationFileSelect(
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (data.needsProductionCredentials) {
         setProdCredExamId(examId);
@@ -2354,6 +2590,158 @@ async function handleExplanationFileSelect(
           {error}
         </div>
       )}
+
+      {/* Automatic Content Sync Status Panel */}
+      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-bold text-[#0B2545] text-sm">
+              <CloudUpload className="w-4 h-4 text-sky-600" />
+              {isProductionRuntime
+                ? t("Vercel Production Sync Ledger", "वर्सेल प्रोडक्शन सिंक स्थिति")
+                : t("Auto-Sync to Vercel Production", "वर्सेल प्रोडक्शन ऑटो-सिंक")}
+            </span>
+
+            {contentSyncStatus ? (
+              <>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
+                  {t("Synced", "सिंक पूर्ण")}: {contentSyncStatus.summary.synced}
+                </span>
+                {contentSyncStatus.summary.pending > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-semibold">
+                    {t("Pending", "लंबित")}: {contentSyncStatus.summary.pending}
+                  </span>
+                )}
+                {contentSyncStatus.summary.syncing > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 font-semibold">
+                    {t("Syncing", "सिंक हो रहा")}: {contentSyncStatus.summary.syncing}
+                  </span>
+                )}
+                {contentSyncStatus.summary.failed > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-semibold inline-flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3" />
+                    {t("Failed", "विफल")}: {contentSyncStatus.summary.failed}
+                  </span>
+                )}
+                <span className="text-slate-500">
+                  {contentSyncStatus.summary.lastSyncedAt
+                    ? t(
+                        `Last sync: ${new Date(
+                          contentSyncStatus.summary.lastSyncedAt
+                        ).toLocaleString()}`,
+                        `अंतिम सिंक: ${new Date(
+                          contentSyncStatus.summary.lastSyncedAt
+                        ).toLocaleString()}`
+                      )
+                    : t("No content synced yet", "अभी तक कोई सिंक नहीं")}
+                </span>
+              </>
+            ) : (
+              <span className="text-slate-500">
+                {loadingSyncStatus
+                  ? t("Checking sync queue...", "सिंक स्थिति जांची जा रही है...")
+                  : t("Ready", "तैयार")}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {!isProductionRuntime && (
+              <button
+                type="button"
+                onClick={() => void flushPendingSyncQueue(false)}
+                disabled={flushingContentSync}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B2545] hover:bg-[#133B6E] text-white text-xs font-semibold disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${flushingContentSync ? "animate-spin" : ""}`}
+                />
+                <span>
+                  {flushingContentSync
+                    ? t("Syncing...", "सिंक हो रहा...")
+                    : t("Sync / Retry Now", "अभी सिंक / पुनः प्रयास करें")}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowSyncDetails((v) => !v);
+                void loadContentSyncStatus();
+              }}
+              className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-semibold"
+            >
+              {showSyncDetails
+                ? t("Hide Log", "लॉग छिपाएँ")
+                : t("View Sync Log", "सिंक लॉग देखें")}
+            </button>
+          </div>
+        </div>
+
+        {showSyncDetails && (
+          <div className="border-t border-slate-200 pt-3">
+            {!contentSyncStatus || contentSyncStatus.items.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                {t(
+                  "No synchronization records yet. Creating or updating items in any of the 9 sections will appear here.",
+                  "अभी तक कोई सिंक रिकॉर्ड नहीं है।"
+                )}
+              </p>
+            ) : (
+              <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 text-xs">
+                {contentSyncStatus.items.map((item) => (
+                  <div
+                    key={item.id}
+                    className="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-bold text-slate-800 mr-2">
+                        [{item.entityType}]
+                      </span>
+                      <span className="text-slate-700 font-medium">
+                        {item.title}
+                      </span>
+                      <span className="text-slate-400 ml-2">
+                        by {item.actorUsername} ({item.actorRole})
+                      </span>
+                      {item.lastError && item.status === "FAILED" && (
+                        <div className="text-rose-600 mt-0.5 break-all">
+                          {item.lastError}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {item.retryCount > 0 && (
+                        <span className="text-slate-400">
+                          retries: {item.retryCount}
+                        </span>
+                      )}
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-semibold ${
+                          item.status === "SYNCED"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : item.status === "SYNCING"
+                              ? "bg-sky-50 text-sky-700"
+                              : item.status === "FAILED"
+                                ? item.lastError?.startsWith("CONFLICT:")
+                                  ? "bg-orange-100 text-orange-800"
+                                  : "bg-rose-50 text-rose-700"
+                                : "bg-amber-50 text-amber-800"
+                        }`}
+                      >
+                        {item.status === "FAILED" &&
+                        item.lastError?.startsWith("CONFLICT:")
+                          ? "CONFLICT"
+                          : item.status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-2 bg-white p-2 rounded-xl border border-slate-200">

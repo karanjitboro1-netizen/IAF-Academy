@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdminOrMentorPermission } from "@/lib/rbac";
 import { validateExplanationImage } from "@/lib/exam-validation";
+import { triggerAutoSync } from "@/lib/content-sync";
 import { prisma } from "@/lib/db";
 
 export async function PATCH(
@@ -65,7 +66,14 @@ export async function PATCH(
     },
   });
 
-  return NextResponse.json({ ok: true, question: updated });
+  const sync = await triggerAutoSync({
+    entityType: "QUESTION",
+    entityIds: [updated.id],
+    actor: auth.session,
+    request,
+  });
+
+  return NextResponse.json({ ok: true, question: updated, sync });
 }
 
 export async function DELETE(

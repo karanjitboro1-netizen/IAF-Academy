@@ -19,6 +19,8 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith("/images") ||
     pathname.startsWith("/icons") ||
     pathname.startsWith("/api/auth/") ||
+    (pathname === "/api/sync/content" &&
+      request.headers.has("x-iaf-sync-signature")) ||
     PUBLIC_PATHS.includes(pathname)
   ) {
     return NextResponse.next();

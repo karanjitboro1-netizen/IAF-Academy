@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { triggerAutoSync } from "@/lib/content-sync";
 import { requireOwnerSession } from "@/lib/rbac";
 import {
   extractRoadmapData,
@@ -41,7 +42,13 @@ export async function PATCH(
       where: { id },
       data,
     });
-    return NextResponse.json({ ok: true, item });
+    const sync = await triggerAutoSync({
+      entityType: "ROADMAP",
+      entityIds: [item.id],
+      actor: auth.session,
+      request,
+    });
+    return NextResponse.json({ ok: true, item, sync });
   } catch {
     return NextResponse.json(
       { error: "Career Roadmap item not found." },

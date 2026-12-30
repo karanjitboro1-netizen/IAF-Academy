@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { triggerAutoSync } from "@/lib/content-sync";
 import { requireAuthenticated, requireOwnerSession } from "@/lib/rbac";
 import { prisma } from "@/lib/db";
 
@@ -79,5 +80,12 @@ export async function PATCH(request: Request) {
     });
   }
 
-  return NextResponse.json({ ok: true, setting });
+  const sync = await triggerAutoSync({
+    entityType: "SETTINGS",
+    entityIds: ["default"],
+    actor: auth.session,
+    request,
+  });
+
+  return NextResponse.json({ ok: true, setting, sync });
 }

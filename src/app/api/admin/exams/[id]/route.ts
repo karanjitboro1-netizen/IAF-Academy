@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { triggerAutoSync } from "@/lib/content-sync";
 import { bumpCatalogVersion } from "@/lib/exam-sync";
 import { sendExamPublishedNotifications } from "@/lib/push";
 import {
@@ -186,7 +187,14 @@ export async function PATCH(
     }
   }
 
-  return NextResponse.json({ ok: true, exam: updated });
+  const sync = await triggerAutoSync({
+    entityType: "EXAM",
+    entityIds: [updated.id],
+    actor: auth.session,
+    request,
+  });
+
+  return NextResponse.json({ ok: true, exam: updated, sync });
 }
 
 export async function DELETE(

@@ -1,4 +1,4 @@
-﻿const STATIC_CACHE = "iaf-prep-static-v6";
+﻿const STATIC_CACHE = "iaf-prep-static-v7";
 
 const PRECACHE_URLS = [
   "/offline.html",
@@ -136,10 +136,14 @@ self.addEventListener("fetch", (event) => {
         } catch {
           // Transient error or redirect quirk check: confirm server reachability via /api/health
           try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 5000);
             const healthRes = await fetch("/api/health", {
               cache: "no-store",
               headers: { Accept: "application/json" },
+              signal: controller.signal,
             });
+            clearTimeout(timer);
             if (healthRes.ok || healthRes.status > 0) {
               return await fetch(
                 new Request(req.url, {

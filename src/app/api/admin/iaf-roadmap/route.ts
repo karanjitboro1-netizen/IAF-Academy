@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { triggerAutoSync } from "@/lib/content-sync";
 import { requireOwnerSession } from "@/lib/rbac";
 import {
   extractRoadmapData,
@@ -57,5 +58,12 @@ export async function POST(request: Request) {
     },
   });
 
-  return NextResponse.json({ ok: true, item }, { status: 201 });
+  const sync = await triggerAutoSync({
+    entityType: "ROADMAP",
+    entityIds: [item.id],
+    actor: auth.session,
+    request,
+  });
+
+  return NextResponse.json({ ok: true, item, sync }, { status: 201 });
 }

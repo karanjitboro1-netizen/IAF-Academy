@@ -29,6 +29,7 @@ async function main() {
     iafRanks,
     iafOperations,
     iafRoadmapItems,
+    contentSyncItems,
   ] = await Promise.all([
     prisma.siteSetting.findMany(),
     prisma.securitySetting.findMany(),
@@ -49,6 +50,7 @@ async function main() {
     prisma.iafRank.findMany({ orderBy: [{ sortOrder: "asc" }, { key: "asc" }] }),
     prisma.iafOperation.findMany({ orderBy: [{ sortOrder: "asc" }, { key: "asc" }] }),
     prisma.iafRoadmapItem.findMany({ orderBy: [{ sortOrder: "asc" }, { key: "asc" }] }),
+    prisma.contentSyncItem.findMany({ orderBy: { createdAt: "asc" } }),
   ]);
 
   const stamp = new Date()
@@ -86,6 +88,7 @@ async function main() {
       iafRanks: iafRanks.length,
       iafOperations: iafOperations.length,
       iafRoadmapItems: iafRoadmapItems.length,
+      contentSyncItems: contentSyncItems.length,
     },
 
     data: {
@@ -108,6 +111,7 @@ async function main() {
       iafRanks,
       iafOperations,
       iafRoadmapItems,
+      contentSyncItems,
     },
   };
 

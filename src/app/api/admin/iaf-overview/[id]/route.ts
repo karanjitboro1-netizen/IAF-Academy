@@ -1,4 +1,5 @@
 ﻿import { NextResponse } from "next/server";
+import { triggerAutoSync } from "@/lib/content-sync";
 import { requireOwnerSession } from "@/lib/rbac";
 import { prisma } from "@/lib/db";
 
@@ -107,7 +108,14 @@ export async function PATCH(
       data,
     });
 
-    return NextResponse.json({ ok: true, item });
+    const sync = await triggerAutoSync({
+      entityType: "MOTTO",
+      entityIds: [item.id],
+      actor: auth.session,
+      request,
+    });
+
+    return NextResponse.json({ ok: true, item, sync });
   } catch {
     return NextResponse.json(
       { error: "Motto & Facts entry not found." },
