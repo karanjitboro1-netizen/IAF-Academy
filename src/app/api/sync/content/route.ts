@@ -4,6 +4,7 @@ import {
   applySyncedEnvelopeToDatabase,
   authorizeSyncActorOnDatabase,
   SYNC_ENTITY_TYPES,
+  SyncAuthorizationError,
   SyncConflictError,
   verifyEnvelopeChecksum,
   verifyHmacSignature,
@@ -110,6 +111,12 @@ export async function POST(request: Request) {
   } catch (err: unknown) {
     const msg =
       err instanceof Error ? err.message : "Failed to apply synchronized content.";
+    if (err instanceof SyncAuthorizationError) {
+      return NextResponse.json(
+        { ok: false, error: msg },
+        { status: err.status, headers: { "Cache-Control": "no-store, max-age=0" } }
+      );
+    }
     if (err instanceof SyncConflictError) {
       return NextResponse.json(
         { ok: false, conflict: true, error: msg },

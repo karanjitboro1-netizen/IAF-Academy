@@ -164,6 +164,15 @@ export class SyncConflictError extends Error {
   }
 }
 
+export class SyncAuthorizationError extends Error {
+  status: number;
+  constructor(message: string, status = 403) {
+    super(message);
+    this.name = "SyncAuthorizationError";
+    this.status = status;
+  }
+}
+
 export function normalizeIsoTimestamp(value?: Date | string | null): string | null {
   if (value === undefined || value === null) return null;
   const date = value instanceof Date ? value : new Date(value);
@@ -1246,14 +1255,42 @@ export async function authorizeSyncActorOnDatabase(
     }
   | { ok: false; status: number; error: string }
 > {
-  // Never allow a lower-privileged session to spoof OWNER actorRole
-  if (authenticatedSession && authenticatedSession.role !== "OWNER") {
-    if (envelope.actorRole !== authenticatedSession.role) {
+  if (envelope.actorRole !== "OWNER" && envelope.actorRole !== "MENTOR") {
+    return {
+      ok: false,
+      status: 403,
+      error: "Forbidden: Invalid sync actor role.",
+    };
+  }
+
+  // Never allow a lower-privileged session to spoof OWNER or another user's identity
+  if (authenticatedSession) {
+    if (authenticatedSession.role !== "OWNER" && authenticatedSession.role !== "MENTOR") {
       return {
         ok: false,
         status: 403,
-        error: "Forbidden: Actor role cannot exceed authenticated session role.",
+        error: "Forbidden: Session role cannot push synced content.",
       };
+    }
+    if (authenticatedSession.role !== "OWNER") {
+      if (envelope.actorRole !== authenticatedSession.role) {
+        return {
+          ok: false,
+          status: 403,
+          error: "Forbidden: Actor role cannot exceed authenticated session role.",
+        };
+      }
+      if (
+        !envelope.actorUsername.trim() ||
+        envelope.actorUsername.trim().toLowerCase() !==
+          authenticatedSession.username.trim().toLowerCase()
+      ) {
+        return {
+          ok: false,
+          status: 403,
+          error: "Forbidden: Actor username must match authenticated Mentor session.",
+        };
+      }
     }
   }
 
@@ -1282,12 +1319,22 @@ export async function authorizeSyncActorOnDatabase(
     };
   }
 
-  // Verify Mentor account & permissions against Neon PostgreSQL
+  const normalizedActorUsername = envelope.actorUsername.trim();
+  if (!normalizedActorUsername) {
+    return {
+      ok: false,
+      status: 403,
+      error: "Forbidden: Mentor actor username is required.",
+    };
+  }
+
+  // Verify active Mentor account & DB permissions (never trust envelope-supplied permissions)
   const mentorAccount = await prisma.userAccount.findFirst({
     where: {
+      ...(authenticatedSession ? { id: authenticatedSession.userId } : {}),
       role: "MENTOR",
       isActive: true,
-      ...(envelope.actorUsername ? { username: envelope.actorUsername } : {}),
+      username: normalizedActorUsername,
     },
     include: { mentorPermission: true },
   });
@@ -1457,8 +1504,48 @@ export async function applySyncedEnvelopeToDatabase(
 
       const d = envelope.data;
 
+      // Re-verify module/actor authorization inside the transaction using DB state only
+      if (OWNER_ONLY_MODULES.has(envelope.entityType) && envelope.actorRole !== "OWNER") {
+        throw new SyncAuthorizationError(
+          `Forbidden: ${envelope.entityType} requires Academy Owner authorization.`
+        );
+      }
+
+      if (envelope.actorRole !== "OWNER" && envelope.actorRole !== "MENTOR") {
+        throw new SyncAuthorizationError("Forbidden: Invalid sync actor role.");
+      }
+
       switch (envelope.entityType) {
         case "QUESTION": {
+          if (envelope.actorRole === "MENTOR") {
+            const actorUsername = envelope.actorUsername.trim();
+            if (!actorUsername) {
+              throw new SyncAuthorizationError(
+                "Forbidden: Mentor actor username is required."
+              );
+            }
+            const mentorAcc = await tx.userAccount.findFirst({
+              where: {
+                role: "MENTOR",
+                isActive: true,
+                username: actorUsername,
+              },
+              include: { mentorPermission: true },
+            });
+            if (!mentorAcc) {
+              throw new SyncAuthorizationError(
+                "Forbidden: Active Mentor account not found on Production."
+              );
+            }
+            const mentorPerms =
+              mentorAcc.mentorPermission ?? DEFAULT_MENTOR_PERMISSIONS;
+            if (!mentorPerms.canManageQuestions) {
+              throw new SyncAuthorizationError(
+                "Forbidden: Mentor does not have Question Bank permission."
+              );
+            }
+          }
+
           const optsEn = parseStringOptions(d.optionsEn);
           const optsHi = parseStringOptions(d.optionsHi);
           if (
@@ -1590,23 +1677,58 @@ export async function applySyncedEnvelopeToDatabase(
             throw new Error(validation.errors.join(" "));
           }
 
-          // Enforce Production Security & Mentor publish visibility policy independently
+          // Recheck active Mentor account, SecuritySetting & DB permissions inside transaction
+          let mentorCanCreateExams = true;
+          let mentorCanEditExams = true;
           let mentorCanManageQuestions = true;
-          let mentorCanPublish = authContext?.canPublishExams ?? envelope.actorRole === "OWNER";
+          let mentorCanPublish = envelope.actorRole === "OWNER";
+
           if (envelope.actorRole === "MENTOR") {
+            const actorUsername = envelope.actorUsername.trim();
+            if (!actorUsername) {
+              throw new SyncAuthorizationError(
+                "Forbidden: Mentor actor username is required."
+              );
+            }
             const [security, mentorAcc] = await Promise.all([
               tx.securitySetting.findUnique({ where: { id: "default" } }),
               tx.userAccount.findFirst({
-                where: { role: "MENTOR", username: envelope.actorUsername },
+                where: {
+                  role: "MENTOR",
+                  isActive: true,
+                  username: actorUsername,
+                },
                 include: { mentorPermission: true },
               }),
             ]);
+            if (!mentorAcc) {
+              throw new SyncAuthorizationError(
+                "Forbidden: Active Mentor account not found on Production."
+              );
+            }
             const effectivePerms =
-              mentorAcc?.mentorPermission ?? DEFAULT_MENTOR_PERMISSIONS;
+              mentorAcc.mentorPermission ?? DEFAULT_MENTOR_PERMISSIONS;
+            mentorCanCreateExams =
+              effectivePerms.canCreateExams &&
+              !(security && !security.allowMentorExamCreation);
+            mentorCanEditExams = effectivePerms.canEditExams;
             mentorCanManageQuestions = effectivePerms.canManageQuestions;
             mentorCanPublish =
               effectivePerms.canPublishExams &&
-              !(security?.requireOwnerApprovalToPublish ?? false);
+              !(security?.requireOwnerApprovalToPublish ?? false) &&
+              (authContext ? authContext.canPublishExams : true);
+          }
+
+          const allowEditExamContent =
+            envelope.actorRole === "OWNER"
+              ? true
+              : (existingExam ? mentorCanEditExams : mentorCanCreateExams) &&
+                (authContext ? authContext.canEditExamContent : true);
+
+          if (!existingExam && !allowEditExamContent) {
+            throw new SyncAuthorizationError(
+              "Forbidden: Mentor does not have permission to create examinations or questions."
+            );
           }
 
           let targetIsPublished = Boolean(examObj.isPublished);
@@ -1614,16 +1736,58 @@ export async function applySyncedEnvelopeToDatabase(
             targetIsPublished = existingExam ? existingExam.isPublished : false;
           }
 
-          // Resolve/upsert referenced Question records with freshness + permission protection
+          const examFields = {
+            titleEn: String(examObj.titleEn).trim(),
+            titleHi: String(examObj.titleHi || examObj.titleEn).trim(),
+            descriptionEn: String(examObj.descriptionEn || "").trim(),
+            descriptionHi: String(examObj.descriptionHi || examObj.descriptionEn || "").trim(),
+            type: String(examObj.type || "DAILY"),
+            subjectFilter:
+              typeof examObj.subjectFilter === "string" && examObj.subjectFilter
+                ? examObj.subjectFilter
+                : null,
+            examTrack: String(examObj.examTrack || "FOUNDATION_6_9"),
+            difficulty: String(examObj.difficulty || "PROGRESSIVE"),
+            durationMinutes: Math.max(5, Number(examObj.durationMinutes || 20)),
+            marksPerCorrect: Math.max(0.25, Number(examObj.marksPerCorrect ?? 1)),
+            negativeMarks: Math.max(0, Number(examObj.negativeMarks ?? 0)),
+            scheduledDate:
+              typeof examObj.scheduledDate === "string" && examObj.scheduledDate
+                ? examObj.scheduledDate
+                : null,
+            isPublished: targetIsPublished,
+          };
+
+          if (existingExam && !allowEditExamContent) {
+            if (envelope.actorRole === "MENTOR" && !mentorCanPublish) {
+              throw new SyncAuthorizationError(
+                "Forbidden: Mentor does not have permission to edit or publish existing examinations."
+              );
+            }
+            // Publish-only workflow: toggle ONLY isPublished; never touch Questions or ExamQuestion rows
+            await tx.exam.update({
+              where: { id: existingExam.id },
+              data: { isPublished: targetIsPublished },
+            });
+
+            if (targetIsPublished && !existingExam.isPublished) {
+              notifyExam = {
+                id: envelope.entityId,
+                titleEn: examFields.titleEn,
+                titleHi: examFields.titleHi,
+                questionCount: examQuestions.length,
+                durationMinutes: examFields.durationMinutes,
+              };
+            }
+            break;
+          }
+
+          // Resolve/create/update referenced Question records strictly according to DB permissions
           const linkedQuestionIds: Array<{
             questionId: string;
             sectionName: string;
             orderIndex: number;
           }> = [];
-
-          const allowEditExamContent = authContext
-            ? authContext.canEditExamContent
-            : true;
 
           for (let idx = 0; idx < examQuestions.length; idx++) {
             const entry = examQuestions[idx];
@@ -1667,8 +1831,16 @@ export async function applySyncedEnvelopeToDatabase(
             });
 
             if (!existingQuestion) {
+              if (!allowEditExamContent || (envelope.actorRole === "MENTOR" && !mentorCanManageQuestions)) {
+                throw new SyncAuthorizationError(
+                  `Forbidden: Question Bank permission is required to create new Question "${q.id}" via Exam sync.`
+                );
+              }
               await tx.question.create({ data: { id: q.id, ...qPayload } });
-            } else if (mentorCanManageQuestions && allowEditExamContent) {
+            } else if (
+              allowEditExamContent &&
+              (envelope.actorRole === "OWNER" || mentorCanManageQuestions)
+            ) {
               const bundledUpdatedAt = parseIsoTimestamp(q.updatedAt);
               // Only update an existing Production question if the bundled snapshot is strictly newer
               if (
@@ -1690,47 +1862,18 @@ export async function applySyncedEnvelopeToDatabase(
             });
           }
 
-          const examFields = {
-            titleEn: String(examObj.titleEn).trim(),
-            titleHi: String(examObj.titleHi || examObj.titleEn).trim(),
-            descriptionEn: String(examObj.descriptionEn || "").trim(),
-            descriptionHi: String(examObj.descriptionHi || examObj.descriptionEn || "").trim(),
-            type: String(examObj.type || "DAILY"),
-            subjectFilter:
-              typeof examObj.subjectFilter === "string" && examObj.subjectFilter
-                ? examObj.subjectFilter
-                : null,
-            examTrack: String(examObj.examTrack || "FOUNDATION_6_9"),
-            difficulty: String(examObj.difficulty || "PROGRESSIVE"),
-            durationMinutes: Math.max(5, Number(examObj.durationMinutes || 20)),
-            marksPerCorrect: Math.max(0.25, Number(examObj.marksPerCorrect ?? 1)),
-            negativeMarks: Math.max(0, Number(examObj.negativeMarks ?? 0)),
-            scheduledDate:
-              typeof examObj.scheduledDate === "string" && examObj.scheduledDate
-                ? examObj.scheduledDate
-                : null,
-            isPublished: targetIsPublished,
-          };
-
           if (existingExam) {
-            if (!allowEditExamContent) {
-              await tx.exam.update({
-                where: { id: existingExam.id },
-                data: { isPublished: targetIsPublished },
-              });
-            } else {
-              // Update exam in place to preserve any existing student TestAttempt rows
-              await tx.examQuestion.deleteMany({ where: { examId: existingExam.id } });
-              await tx.exam.update({
-                where: { id: existingExam.id },
-                data: {
-                  ...examFields,
-                  questions: {
-                    create: linkedQuestionIds,
-                  },
+            // Update exam in place to preserve any existing student TestAttempt rows
+            await tx.examQuestion.deleteMany({ where: { examId: existingExam.id } });
+            await tx.exam.update({
+              where: { id: existingExam.id },
+              data: {
+                ...examFields,
+                questions: {
+                  create: linkedQuestionIds,
                 },
-              });
-            }
+              },
+            });
           } else {
             await tx.exam.create({
               data: {

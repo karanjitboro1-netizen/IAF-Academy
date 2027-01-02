@@ -6,6 +6,7 @@ import {
   buildEnvelope,
   dispatchQueuedItemById,
   flushPendingContentSyncs,
+  SyncAuthorizationError,
   SyncConflictError,
   verifyEnvelopeChecksum,
 } from "@/lib/content-sync";
@@ -649,6 +650,464 @@ async function runTests() {
     } finally {
       if (prevSecret !== undefined) process.env.CONTENT_SYNC_SECRET = prevSecret;
       else delete process.env.CONTENT_SYNC_SECRET;
+    }
+    passed += 1;
+  }
+
+  // 7. Mentor Question Bank Permission Enforcement, Atomic Rollback & OWNER Access
+  {
+    let mentorIsActive = true;
+    let mentorPerms = {
+      canCreateExams: true,
+      canEditExams: false,
+      canPublishExams: false,
+      canManageQuestions: false,
+    };
+    let allowMentorExamCreation = true;
+    const requireOwnerApprovalToPublish = false;
+    let txExamRow: { id: string; updatedAt: Date; isPublished: boolean } | null = null;
+    const existingQuestionMap = new Map<string, { id: string; updatedAt: Date }>([
+      [
+        "q-existing-1",
+        { id: "q-existing-1", updatedAt: new Date("2026-12-29T10:00:00.000Z") },
+      ],
+    ]);
+
+    let qCreatedCount = 0;
+    let qUpdatedCount = 0;
+    let examCreatedCount = 0;
+    let examUpdatedData: Record<string, unknown> | null = null;
+    let examQuestionsDeletedCount = 0;
+    let syncLedgerUpserts = 0;
+
+    const resetCounters = () => {
+      qCreatedCount = 0;
+      qUpdatedCount = 0;
+      examCreatedCount = 0;
+      examUpdatedData = null;
+      examQuestionsDeletedCount = 0;
+      syncLedgerUpserts = 0;
+    };
+
+    const mockTx = {
+      contentSyncItem: {
+        findUnique: async () => null,
+        create: async () => {
+          syncLedgerUpserts += 1;
+          return { id: "csi-auth" };
+        },
+        update: async () => {
+          syncLedgerUpserts += 1;
+          return { id: "csi-auth" };
+        },
+      },
+      securitySetting: {
+        findUnique: async () => ({
+          id: "default",
+          allowMentorExamCreation,
+          requireOwnerApprovalToPublish,
+        }),
+      },
+      userAccount: {
+        findFirst: async ({ where }: { where: { isActive?: boolean } }) => {
+          if (where.isActive && !mentorIsActive) return null;
+          return {
+            id: "mentor-1",
+            username: "mentor",
+            role: "MENTOR",
+            isActive: mentorIsActive,
+            mentorPermission: mentorPerms,
+          };
+        },
+      },
+      question: {
+        findUnique: async ({ where }: { where: { id: string } }) =>
+          existingQuestionMap.get(where.id) ?? null,
+        create: async ({ data }: { data: { id: string } }) => {
+          qCreatedCount += 1;
+          return { id: data.id };
+        },
+        update: async ({ where }: { where: { id: string } }) => {
+          qUpdatedCount += 1;
+          return { id: where.id };
+        },
+      },
+      exam: {
+        findUnique: async () => txExamRow,
+        create: async ({ data }: { data: { id: string } }) => {
+          examCreatedCount += 1;
+          return { id: data.id };
+        },
+        update: async ({ data }: { data: Record<string, unknown> }) => {
+          examUpdatedData = data;
+          return { id: txExamRow?.id || "exam-auth-1" };
+        },
+      },
+      examQuestion: {
+        deleteMany: async () => {
+          examQuestionsDeletedCount += 1;
+          return { count: 0 };
+        },
+      },
+    };
+
+    const restores = [
+      patchMethod(
+        prisma,
+        "$transaction",
+        async (cb: (tx: typeof mockTx) => Promise<unknown>) => cb(mockTx)
+      ),
+      patchMethod(prisma.siteSetting, "upsert", async () => ({
+        id: "default",
+        catalogVersion: 4,
+      })),
+      patchMethod(prisma.userAccount, "findFirst", mockTx.userAccount.findFirst),
+      patchMethod(prisma.securitySetting, "findUnique", mockTx.securitySetting.findUnique),
+      patchMethod(prisma.exam, "findUnique", mockTx.exam.findUnique),
+    ];
+
+    try {
+      const mentorActor = { username: "mentor", role: "MENTOR" as const };
+      const ownerActor = { username: "owner", role: "OWNER" as const };
+      const baseQ = {
+        subject: "MATH",
+        topic: "Number System",
+        difficulty: "LEVEL_1",
+        examTrack: "FOUNDATION_6_9",
+        questionEn: "What is 3 + 4?",
+        questionHi: "3 + 4 क्या है?",
+        optionsEn: JSON.stringify(["5", "6", "7", "8"]),
+        optionsHi: JSON.stringify(["5", "6", "7", "8"]),
+        correctOption: 2,
+        explanationEn: "",
+        explanationHi: "",
+        explanationImage: null,
+        isActive: true,
+      };
+
+      // 7a. Question creation & update denied without canManageQuestions (direct QUESTION sync)
+      mentorPerms = {
+        canCreateExams: true,
+        canEditExams: true,
+        canPublishExams: false,
+        canManageQuestions: false,
+      };
+      const directCreateQEnv = buildEnvelope({
+        entityType: "QUESTION",
+        entityId: "q-new-blocked",
+        actor: mentorActor,
+        title: "Blocked Q Create",
+        sourceUpdatedAt: "2026-12-29T12:00:00.000Z",
+        data: { id: "q-new-blocked", ...baseQ },
+      });
+      const authDirectQ = await authorizeSyncActorOnDatabase(directCreateQEnv);
+      assert.equal(authDirectQ.ok, false);
+      if (!authDirectQ.ok) assert.equal(authDirectQ.status, 403);
+
+      resetCounters();
+      await assert.rejects(
+        () => applySyncedEnvelopeToDatabase(directCreateQEnv),
+        SyncAuthorizationError
+      );
+      assert.equal(qCreatedCount, 0);
+      assert.equal(syncLedgerUpserts, 0);
+
+      const directUpdateQEnv = buildEnvelope({
+        entityType: "QUESTION",
+        entityId: "q-existing-1",
+        actor: mentorActor,
+        title: "Blocked Q Update",
+        sourceUpdatedAt: "2026-12-29T12:00:00.000Z",
+        data: { id: "q-existing-1", ...baseQ },
+      });
+      resetCounters();
+      await assert.rejects(
+        () => applySyncedEnvelopeToDatabase(directUpdateQEnv),
+        SyncAuthorizationError
+      );
+      assert.equal(qUpdatedCount, 0);
+      assert.equal(syncLedgerUpserts, 0);
+
+      // 7b. Question creation denied without canManageQuestions through EXAM sync
+      txExamRow = null;
+      const examWithNewQEnv = buildEnvelope({
+        entityType: "EXAM",
+        entityId: "exam-new-with-new-q",
+        actor: mentorActor,
+        title: "Exam Trying New Q",
+        sourceUpdatedAt: "2026-12-29T12:00:00.000Z",
+        data: {
+          exam: {
+            id: "exam-new-with-new-q",
+            titleEn: "Exam Trying New Q",
+            titleHi: "Exam Trying New Q",
+            type: "DAILY",
+            examTrack: "FOUNDATION_6_9",
+            difficulty: "PROGRESSIVE",
+            durationMinutes: 20,
+            marksPerCorrect: 1,
+            negativeMarks: 0,
+            isPublished: false,
+          },
+          questions: [
+            {
+              id: "eq-existing",
+              sectionName: "MATH",
+              orderIndex: 0,
+              question: {
+                id: "q-existing-1",
+                ...baseQ,
+                updatedAt: "2026-12-29T12:00:00.000Z",
+              },
+            },
+            {
+              id: "eq-new",
+              sectionName: "MATH",
+              orderIndex: 1,
+              question: {
+                id: "q-brand-new-forbidden",
+                ...baseQ,
+                updatedAt: "2026-12-29T12:00:00.000Z",
+              },
+            },
+          ],
+        },
+      });
+      resetCounters();
+      await assert.rejects(
+        () =>
+          applySyncedEnvelopeToDatabase(examWithNewQEnv, {
+            effectiveRole: "MENTOR",
+            canEditExamContent: true,
+            canPublishExams: false,
+          }),
+        SyncAuthorizationError
+      );
+      assert.equal(qCreatedCount, 0);
+      assert.equal(qUpdatedCount, 0);
+      assert.equal(examCreatedCount, 0);
+      assert.equal(syncLedgerUpserts, 0);
+
+      // 7c. Existing Question modification via EXAM sync is also blocked without canManageQuestions
+      const examWithModifiedExistingQEnv = buildEnvelope({
+        entityType: "EXAM",
+        entityId: "exam-new-existing-q-only",
+        actor: mentorActor,
+        title: "Exam Linking Existing Q",
+        sourceUpdatedAt: "2026-12-29T12:00:00.000Z",
+        data: {
+          exam: {
+            id: "exam-new-existing-q-only",
+            titleEn: "Exam Linking Existing Q",
+            titleHi: "Exam Linking Existing Q",
+            type: "DAILY",
+            examTrack: "FOUNDATION_6_9",
+            difficulty: "PROGRESSIVE",
+            durationMinutes: 20,
+            marksPerCorrect: 1,
+            negativeMarks: 0,
+            isPublished: false,
+          },
+          questions: [
+            {
+              id: "eq-existing",
+              sectionName: "MATH",
+              orderIndex: 0,
+              question: {
+                id: "q-existing-1",
+                ...baseQ,
+                questionEn: "Attempted Tamper Without canManageQuestions",
+                updatedAt: "2026-12-29T12:30:00.000Z",
+              },
+            },
+          ],
+        },
+      });
+      resetCounters();
+      const linkOnlyRes = await applySyncedEnvelopeToDatabase(
+        examWithModifiedExistingQEnv,
+        {
+          effectiveRole: "MENTOR",
+          canEditExamContent: true,
+          canPublishExams: false,
+        }
+      );
+      assert.equal(linkOnlyRes.ok, true);
+      assert.equal(qCreatedCount, 0);
+      assert.equal(qUpdatedCount, 0);
+      assert.equal(examCreatedCount, 1);
+
+      // 7d. Question creation denied without canEditExamContent (even if canManageQuestions is true),
+      // and when allowMentorExamCreation is disabled in SecuritySetting
+      allowMentorExamCreation = false;
+      mentorPerms = {
+        canCreateExams: true,
+        canEditExams: false,
+        canPublishExams: true,
+        canManageQuestions: true,
+      };
+      txExamRow = null;
+      resetCounters();
+      await assert.rejects(
+        () =>
+          applySyncedEnvelopeToDatabase(examWithNewQEnv, {
+            effectiveRole: "MENTOR",
+            canEditExamContent: true,
+            canPublishExams: true,
+          }),
+        SyncAuthorizationError
+      );
+      assert.equal(qCreatedCount, 0);
+      assert.equal(examCreatedCount, 0);
+      allowMentorExamCreation = true;
+
+      mentorPerms = {
+        canCreateExams: false,
+        canEditExams: false,
+        canPublishExams: true,
+        canManageQuestions: true,
+      };
+      txExamRow = null;
+      resetCounters();
+      await assert.rejects(
+        () =>
+          applySyncedEnvelopeToDatabase(examWithNewQEnv, {
+            effectiveRole: "MENTOR",
+            canEditExamContent: false,
+            canPublishExams: true,
+          }),
+        SyncAuthorizationError
+      );
+      assert.equal(qCreatedCount, 0);
+      assert.equal(examCreatedCount, 0);
+
+      // 7e. Publish-only Mentor preserves ExamQuestion associations & Questions while toggling isPublished
+      txExamRow = {
+        id: "exam-existing-pub",
+        updatedAt: new Date("2026-12-29T11:00:00.000Z"),
+        isPublished: false,
+      };
+      const pubOnlyTamperedEnv = buildEnvelope({
+        entityType: "EXAM",
+        entityId: "exam-existing-pub",
+        actor: mentorActor,
+        title: "Tampered Title Should Not Apply",
+        sourceUpdatedAt: "2026-12-29T12:00:00.000Z",
+        data: {
+          exam: {
+            id: "exam-existing-pub",
+            titleEn: "Tampered Title Should Not Apply",
+            titleHi: "Tampered Title Should Not Apply",
+            type: "DAILY",
+            examTrack: "FOUNDATION_6_9",
+            difficulty: "PROGRESSIVE",
+            durationMinutes: 60,
+            marksPerCorrect: 5,
+            negativeMarks: 0,
+            isPublished: true,
+          },
+          questions: [
+            {
+              id: "eq-forbidden-new",
+              sectionName: "MATH",
+              orderIndex: 0,
+              question: {
+                id: "q-brand-new-in-pub-only",
+                ...baseQ,
+                updatedAt: "2026-12-29T12:00:00.000Z",
+              },
+            },
+          ],
+        },
+      });
+      const authPubOnly = await authorizeSyncActorOnDatabase(pubOnlyTamperedEnv);
+      assert.equal(authPubOnly.ok, true);
+      resetCounters();
+      if (authPubOnly.ok) {
+        assert.equal(authPubOnly.canEditExamContent, false);
+        assert.equal(authPubOnly.canPublishExams, true);
+        await applySyncedEnvelopeToDatabase(pubOnlyTamperedEnv, authPubOnly);
+      }
+      assert.equal(qCreatedCount, 0);
+      assert.equal(qUpdatedCount, 0);
+      assert.equal(examQuestionsDeletedCount, 0);
+      assert.deepEqual(examUpdatedData, { isPublished: true });
+
+      // 7f. Session username spoofing and inactive Mentor account are rejected
+      const spoofedSessionAuth = await authorizeSyncActorOnDatabase(pubOnlyTamperedEnv, {
+        userId: "mentor-other",
+        role: "MENTOR",
+        username: "different-mentor",
+      });
+      assert.equal(spoofedSessionAuth.ok, false);
+
+      mentorIsActive = false;
+      const inactiveAuth = await authorizeSyncActorOnDatabase(pubOnlyTamperedEnv);
+      assert.equal(inactiveAuth.ok, false);
+      resetCounters();
+      await assert.rejects(
+        () => applySyncedEnvelopeToDatabase(pubOnlyTamperedEnv),
+        SyncAuthorizationError
+      );
+      assert.equal(examUpdatedData, null);
+      mentorIsActive = true;
+
+      // 7g. OWNER retains full authorized privileges to create & update Questions and Exams
+      txExamRow = null;
+      const ownerExamEnv = buildEnvelope({
+        entityType: "EXAM",
+        entityId: "exam-owner-full",
+        actor: ownerActor,
+        title: "Owner Full Sync",
+        sourceUpdatedAt: "2026-12-29T12:00:00.000Z",
+        data: {
+          exam: {
+            id: "exam-owner-full",
+            titleEn: "Owner Full Sync",
+            titleHi: "Owner Full Sync",
+            type: "DAILY",
+            examTrack: "FOUNDATION_6_9",
+            difficulty: "PROGRESSIVE",
+            durationMinutes: 25,
+            marksPerCorrect: 1,
+            negativeMarks: 0,
+            isPublished: true,
+          },
+          questions: [
+            {
+              id: "eq-owner-1",
+              sectionName: "MATH",
+              orderIndex: 0,
+              question: {
+                id: "q-existing-1",
+                ...baseQ,
+                updatedAt: "2026-12-29T12:30:00.000Z",
+              },
+            },
+            {
+              id: "eq-owner-2",
+              sectionName: "MATH",
+              orderIndex: 1,
+              question: {
+                id: "q-owner-new",
+                ...baseQ,
+                updatedAt: "2026-12-29T12:30:00.000Z",
+              },
+            },
+          ],
+        },
+      });
+      const ownerAuth = await authorizeSyncActorOnDatabase(ownerExamEnv);
+      assert.equal(ownerAuth.ok, true);
+      resetCounters();
+      if (ownerAuth.ok) {
+        await applySyncedEnvelopeToDatabase(ownerExamEnv, ownerAuth);
+      }
+      assert.equal(qUpdatedCount, 1);
+      assert.equal(qCreatedCount, 1);
+      assert.equal(examCreatedCount, 1);
+    } finally {
+      for (const restore of restores) restore();
     }
     passed += 1;
   }

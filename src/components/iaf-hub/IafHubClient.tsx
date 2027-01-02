@@ -20,6 +20,10 @@ import {
 import { useLanguage } from "@/components/LanguageProvider";
 import { startOnlineExamAttempt } from "@/lib/exam-start-client";
 import {
+  isMissileCategory,
+  missileFormFromDbItem,
+} from "@/lib/iaf-knowledge-form";
+import {
   type IafAircraft,
   IAF_FLEET,
   IAF_OVERVIEW,
@@ -652,78 +656,139 @@ export function IafHubClient({
 
                   if (selectedAircraft) {
                     const ac = selectedAircraft;
+                    const isMissile = isMissileCategory(ac.category);
+                    const missile = isMissile ? missileFormFromDbItem(ac) : null;
 
-                    const detailSections = [
-                      {
-                        title: t("A. Basic Information", "A. मूल जानकारी"),
-                        fields: [
-                          { label: t("Full Official Name", "पूरा आधिकारिक नाम"), value: t(ac.officialNameEn, ac.officialNameHi) },
-                          { label: t("Manufacturer", "निर्माता"), value: t(ac.manufacturerEn, ac.manufacturerHi) },
-                          { label: t("First Flight", "पहली उड़ान"), value: ac.firstFlight },
-                          { label: t("Induction into IAF", "भारतीय वायु सेना में शामिल होने की तिथि"), value: ac.iafInduction },
-                          { label: t("Aircraft Generation", "विमान की पीढ़ी"), value: ac.aircraftGeneration },
-                          { label: t("NATO Reporting Name", "नाटो रिपोर्टिंग नाम"), value: ac.natoReportingName },
-                        ],
-                      },
-                      {
-                        title: t("B. Technical Specifications", "B. तकनीकी विशिष्टताएँ"),
-                        fields: [
-                          { label: t("Length", "लंबाई"), value: ac.length },
-                          { label: t("Wingspan", "पंखों का फैलाव"), value: ac.wingspan },
-                          { label: t("Height", "ऊँचाई"), value: ac.height },
-                          { label: t("Empty Weight", "खाली वजन"), value: ac.emptyWeight },
-                          { label: t("Maximum Take-off Weight", "अधिकतम टेक-ऑफ वजन"), value: ac.maximumTakeoffWeight },
-                          { label: t("Crew Capacity", "चालक दल की क्षमता"), value: ac.crewCapacity },
-                        ],
-                      },
-                      {
-                        title: t("C. Engine & Performance", "C. इंजन और प्रदर्शन"),
-                        fields: [
-                          { label: t("Engine Name", "इंजन का नाम"), value: ac.engineName },
-                          { label: t("Engine Manufacturer", "इंजन निर्माता"), value: ac.engineManufacturer },
-                          { label: t("Number of Engines", "इंजनों की संख्या"), value: ac.numberOfEngines },
-                          { label: t("Maximum Speed", "अधिकतम गति"), value: ac.maximumSpeed },
-                          { label: t("Range", "परास"), value: ac.range },
-                          { label: t("Service Ceiling", "अधिकतम परिचालन ऊँचाई"), value: ac.serviceCeiling },
-                        ],
-                      },
-                      {
-                        title: t("D. Avionics & Technology", "D. एवियोनिक्स और तकनीक"),
-                        fields: [
-                          { label: t("Radar Name / Type", "रडार का नाम / प्रकार"), value: ac.radarNameType },
-                          { label: t("Navigation System", "नेविगेशन प्रणाली"), value: ac.navigationSystem },
-                          { label: t("Cockpit Technology", "कॉकपिट तकनीक"), value: ac.cockpitTechnology },
-                          { label: t("Flight Control System", "उड़ान नियंत्रण प्रणाली"), value: ac.flightControlSystem },
-                          { label: t("Special Technologies", "विशेष तकनीकें"), value: t(ac.specialTechnologiesEn, ac.specialTechnologiesHi) },
-                        ],
-                      },
-                      {
-                        title: t("E. History & Development", "E. इतिहास और विकास"),
-                        fields: [
-                          { label: t("Development History", "विकास का इतिहास"), value: t(ac.developmentHistoryEn, ac.developmentHistoryHi) },
-                          { label: t("First Flight Details", "पहली उड़ान का विवरण"), value: t(ac.firstFlightDetailsEn, ac.firstFlightDetailsHi) },
-                          { label: t("Development Country", "विकास करने वाला देश"), value: ac.developmentCountry },
-                          { label: t("Indian Service History", "भारत में सेवा का इतिहास"), value: t(ac.indianServiceHistoryEn, ac.indianServiceHistoryHi) },
-                          { label: t("Manufacturing in India", "भारत में निर्माण"), value: t(ac.manufacturingInIndiaEn, ac.manufacturingInIndiaHi) },
-                        ],
-                      },
-                      {
-                        title: t("F. Indian Air Force Information", "F. भारतीय वायु सेना की जानकारी"),
-                        fields: [
-                          { label: t("Role in IAF", "भारतीय वायु सेना में भूमिका"), value: t(ac.iafRoleEn, ac.iafRoleHi) },
-                          { label: t("IAF Introduction Year", "भारतीय वायु सेना में शामिल होने का वर्ष"), value: ac.iafIntroductionYear },
-                          { label: t("Indian Manufacturer", "भारतीय निर्माता"), value: t(ac.indianManufacturerEn, ac.indianManufacturerHi) },
-                          { label: t("Indigenous Components", "स्वदेशी घटक"), value: t(ac.indigenousComponentsEn, ac.indigenousComponentsHi) },
-                          { label: t("Important Facts", "महत्वपूर्ण तथ्य"), value: t(ac.importantFactsEn, ac.importantFactsHi) },
-                        ],
-                      },
-                      {
-                        title: t("G. General Mission-System Overview", "G. सामान्य मिशन-प्रणाली का परिचय"),
-                        fields: [
-                          { label: t("Educational Overview", "शैक्षिक परिचय"), value: t(ac.armamentOverviewEn, ac.armamentOverviewHi) },
-                        ],
-                      },
-                    ];
+                    const detailSections = isMissile && missile
+                      ? [
+                          {
+                            title: t("Basic Information", "मूल जानकारी"),
+                            fields: [
+                              { label: t("Missile Category", "मिसाइल श्रेणी"), value: missile.missileCategory },
+                              { label: t("Full Official Name", "पूरा आधिकारिक नाम"), value: missile.officialName },
+                              { label: t("Developer / Manufacturer", "विकासकर्ता / निर्माता"), value: missile.developerManufacturer },
+                            ],
+                          },
+                          {
+                            title: t("A. Classification & General Information", "A. वर्गीकरण और सामान्य जानकारी"),
+                            fields: [
+                              { label: t("Missile Type", "मिसाइल का प्रकार"), value: missile.missileType },
+                              { label: t("Missile Classification", "मिसाइल वर्गीकरण"), value: missile.missileClassification },
+                              { label: t("Service Branch", "सेवा शाखा"), value: missile.serviceBranchGeneral },
+                              { label: t("Development Country", "विकास करने वाला देश"), value: missile.developmentCountry },
+                              { label: t("Development Organisation", "विकास संगठन"), value: missile.developmentOrganisation },
+                              { label: t("Year of Development", "विकास का वर्ष"), value: missile.yearOfDevelopment },
+                              { label: t("Year of Induction", "शामिल होने का वर्ष"), value: missile.yearOfInduction },
+                              { label: t("Current Service Status", "वर्तमान सेवा स्थिति"), value: missile.currentServiceStatus },
+                            ],
+                          },
+                          {
+                            title: t("B. General Technical Information", "B. सामान्य तकनीकी जानकारी"),
+                            fields: [
+                              { label: t("Propulsion Type (General Category)", "प्रणोदन प्रकार (सामान्य श्रेणी)"), value: missile.propulsionType },
+                              { label: t("Guidance Technology (High-Level Overview)", "मार्गदर्शन तकनीक (उच्च-स्तरीय परिचय)"), value: missile.guidanceTechnology },
+                              { label: t("Launch Platform Category", "प्रक्षेपण मंच श्रेणी"), value: missile.launchPlatformCategory },
+                              { label: t("General Design Overview", "सामान्य डिजाइन परिचय"), value: t(missile.generalDesignOverviewEn, missile.generalDesignOverviewHi) },
+                            ],
+                          },
+                          {
+                            title: t("C. Development & History", "C. विकास और इतिहास"),
+                            fields: [
+                              { label: t("Development History", "विकास का इतिहास"), value: t(missile.developmentHistoryEn, missile.developmentHistoryHi) },
+                              { label: t("First Test / Development Milestone", "प्रथम परीक्षण / विकास मील का पत्थर"), value: missile.firstTestMilestone },
+                              { label: t("Indian Service History", "भारतीय सेवा का इतिहास"), value: t(missile.indianServiceHistoryEn, missile.indianServiceHistoryHi) },
+                              { label: t("Indigenous Development", "स्वदेशी विकास"), value: t(missile.indigenousDevelopmentEn, missile.indigenousDevelopmentHi) },
+                            ],
+                          },
+                          {
+                            title: t("D. Indian Armed Forces Information", "D. भारतीय सशस्त्र बलों की जानकारी"),
+                            fields: [
+                              { label: t("Role in Indian Armed Forces", "भारतीय सशस्त्र बलों में भूमिका"), value: t(missile.roleInArmedForcesEn, missile.roleInArmedForcesHi) },
+                              { label: t("Service Branch (IAF / Army / Navy / Joint)", "सेवा शाखा (IAF / Army / Navy / Joint)"), value: missile.serviceBranchForce },
+                              { label: t("Indian Manufacturer", "भारतीय निर्माता"), value: t(missile.indianManufacturerEn, missile.indianManufacturerHi) },
+                              { label: t("Indigenous Components", "स्वदेशी घटक"), value: t(missile.indigenousComponentsEn, missile.indigenousComponentsHi) },
+                            ],
+                          },
+                          {
+                            title: t("E. Educational Information", "E. शैक्षिक जानकारी"),
+                            fields: [
+                              { label: t("General Educational Overview", "सामान्य शैक्षिक परिचय"), value: t(missile.generalEducationalOverviewEn, missile.generalEducationalOverviewHi) },
+                              { label: t("Important Facts", "महत्वपूर्ण तथ्य"), value: t(missile.importantFactsEn, missile.importantFactsHi) },
+                              { label: t("Historical Significance", "ऐतिहासिक महत्व"), value: t(missile.historicalSignificanceEn, missile.historicalSignificanceHi) },
+                            ],
+                          },
+                        ]
+                      : [
+                          {
+                            title: t("A. Basic Information", "A. मूल जानकारी"),
+                            fields: [
+                              { label: t("Full Official Name", "पूरा आधिकारिक नाम"), value: t(ac.officialNameEn, ac.officialNameHi) },
+                              { label: t("Manufacturer", "निर्माता"), value: t(ac.manufacturerEn, ac.manufacturerHi) },
+                              { label: t("First Flight", "पहली उड़ान"), value: ac.firstFlight },
+                              { label: t("Induction into IAF", "भारतीय वायु सेना में शामिल होने की तिथि"), value: ac.iafInduction },
+                              { label: t("Aircraft Generation", "विमान की पीढ़ी"), value: ac.aircraftGeneration },
+                              { label: t("NATO Reporting Name", "नाटो रिपोर्टिंग नाम"), value: ac.natoReportingName },
+                            ],
+                          },
+                          {
+                            title: t("B. Technical Specifications", "B. तकनीकी विशिष्टताएँ"),
+                            fields: [
+                              { label: t("Length", "लंबाई"), value: ac.length },
+                              { label: t("Wingspan", "पंखों का फैलाव"), value: ac.wingspan },
+                              { label: t("Height", "ऊँचाई"), value: ac.height },
+                              { label: t("Empty Weight", "खाली वजन"), value: ac.emptyWeight },
+                              { label: t("Maximum Take-off Weight", "अधिकतम टेक-ऑफ वजन"), value: ac.maximumTakeoffWeight },
+                              { label: t("Crew Capacity", "चालक दल की क्षमता"), value: ac.crewCapacity },
+                            ],
+                          },
+                          {
+                            title: t("C. Engine & Performance", "C. इंजन और प्रदर्शन"),
+                            fields: [
+                              { label: t("Engine Name", "इंजन का नाम"), value: ac.engineName },
+                              { label: t("Engine Manufacturer", "इंजन निर्माता"), value: ac.engineManufacturer },
+                              { label: t("Number of Engines", "इंजनों की संख्या"), value: ac.numberOfEngines },
+                              { label: t("Maximum Speed", "अधिकतम गति"), value: ac.maximumSpeed },
+                              { label: t("Range", "परास"), value: ac.range },
+                              { label: t("Service Ceiling", "अधिकतम परिचालन ऊँचाई"), value: ac.serviceCeiling },
+                            ],
+                          },
+                          {
+                            title: t("D. Avionics & Technology", "D. एवियोनिक्स और तकनीक"),
+                            fields: [
+                              { label: t("Radar Name / Type", "रडार का नाम / प्रकार"), value: ac.radarNameType },
+                              { label: t("Navigation System", "नेविगेशन प्रणाली"), value: ac.navigationSystem },
+                              { label: t("Cockpit Technology", "कॉकपिट तकनीक"), value: ac.cockpitTechnology },
+                              { label: t("Flight Control System", "उड़ान नियंत्रण प्रणाली"), value: ac.flightControlSystem },
+                              { label: t("Special Technologies", "विशेष तकनीकें"), value: t(ac.specialTechnologiesEn, ac.specialTechnologiesHi) },
+                            ],
+                          },
+                          {
+                            title: t("E. History & Development", "E. इतिहास और विकास"),
+                            fields: [
+                              { label: t("Development History", "विकास का इतिहास"), value: t(ac.developmentHistoryEn, ac.developmentHistoryHi) },
+                              { label: t("First Flight Details", "पहली उड़ान का विवरण"), value: t(ac.firstFlightDetailsEn, ac.firstFlightDetailsHi) },
+                              { label: t("Development Country", "विकास करने वाला देश"), value: ac.developmentCountry },
+                              { label: t("Indian Service History", "भारत में सेवा का इतिहास"), value: t(ac.indianServiceHistoryEn, ac.indianServiceHistoryHi) },
+                              { label: t("Manufacturing in India", "भारत में निर्माण"), value: t(ac.manufacturingInIndiaEn, ac.manufacturingInIndiaHi) },
+                            ],
+                          },
+                          {
+                            title: t("F. Indian Air Force Information", "F. भारतीय वायु सेना की जानकारी"),
+                            fields: [
+                              { label: t("Role in IAF", "भारतीय वायु सेना में भूमिका"), value: t(ac.iafRoleEn, ac.iafRoleHi) },
+                              { label: t("IAF Introduction Year", "भारतीय वायु सेना में शामिल होने का वर्ष"), value: ac.iafIntroductionYear },
+                              { label: t("Indian Manufacturer", "भारतीय निर्माता"), value: t(ac.indianManufacturerEn, ac.indianManufacturerHi) },
+                              { label: t("Indigenous Components", "स्वदेशी घटक"), value: t(ac.indigenousComponentsEn, ac.indigenousComponentsHi) },
+                              { label: t("Important Facts", "महत्वपूर्ण तथ्य"), value: t(ac.importantFactsEn, ac.importantFactsHi) },
+                            ],
+                          },
+                          {
+                            title: t("G. General Mission-System Overview", "G. सामान्य मिशन-प्रणाली का परिचय"),
+                            fields: [
+                              { label: t("Educational Overview", "शैक्षिक परिचय"), value: t(ac.armamentOverviewEn, ac.armamentOverviewHi) },
+                            ],
+                          },
+                        ];
 
                     return (
                       <div className="space-y-4">
@@ -732,7 +797,10 @@ export function IafHubClient({
                           onClick={() => setSelectedAircraftId(null)}
                           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-sm font-semibold"
                         >
-                          {"\u2190"}{" "}{t("Back to Aircraft List", "विमानों की सूची पर वापस जाएँ")}
+                          {"\u2190"}{" "}
+                          {isMissile
+                            ? t("Back to Missiles List", "मिसाइलों की सूची पर वापस जाएँ")
+                            : t("Back to Aircraft List", "विमानों की सूची पर वापस जाएँ")}
                         </button>
 
                         <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
@@ -773,7 +841,9 @@ export function IafHubClient({
 
                           <div className="border-t border-slate-200 pt-4 space-y-5">
                             <h4 className="font-bold text-slate-900">
-                              {t("Aircraft Details", "विमान का विवरण")}
+                              {isMissile
+                                ? t("Missile Details", "मिसाइल का विवरण")
+                                : t("Aircraft Details", "विमान का विवरण")}
                             </h4>
 
                             <div className="space-y-2 text-sm text-slate-700">

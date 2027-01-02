@@ -32,6 +32,25 @@ import {
   type ExamTypeCode,
   type SubjectCode,
 } from "@/lib/constants";
+import {
+  AIRCRAFT_FORM_SECTIONS,
+  buildDbFieldsFromAircraftForm,
+  buildDbFieldsFromMissileForm,
+  createInitialAircraftForm,
+  createInitialMissileForm,
+  IAF_KNOWLEDGE_CATEGORY_OPTIONS,
+  isMissileCategory,
+  MISSILE_FORM_SECTIONS,
+  missileFormFromDbItem,
+  syncCoreFieldsToAircraftForm,
+  syncCoreFieldsToMissileForm,
+  validateAircraftClientForm,
+  validateMissileClientForm,
+  aircraftFormFromDbItem,
+  type AircraftFormState,
+  type IafKnowledgeCategory,
+  type MissileFormState,
+} from "@/lib/iaf-knowledge-form";
 
 
 type OperationEditorField = {
@@ -678,74 +697,18 @@ export function AdminClient({
   });
   const [editingIafItemId, setEditingIafItemId] = useState<string | null>(null);
   const [iafImageFiles, setIafImageFiles] = useState<File[]>([]);
+  const [iafExistingImageUrl, setIafExistingImageUrl] = useState<string>("");
   const [previewIafPhoto, setPreviewIafPhoto] = useState<{
     url: string;
     title: string;
   } | null>(null);
-  const [iafForm, setIafForm] = useState({
-    category: "FIGHTER",
-    nameEn: "",
-    nameHi: "",
-    roleEn: "",
-    roleHi: "",
-    origin: "",
-    factEn: "",
-    factHi: "",
-    imageUrl: "",
-
-    officialNameEn: "",
-    officialNameHi: "",
-    manufacturerEn: "",
-    manufacturerHi: "",
-    firstFlight: "",
-    iafInduction: "",
-    aircraftGeneration: "",
-    natoReportingName: "",
-
-    length: "",
-    wingspan: "",
-    height: "",
-    emptyWeight: "",
-    maximumTakeoffWeight: "",
-    crewCapacity: "",
-
-    engineName: "",
-    engineManufacturer: "",
-    numberOfEngines: "",
-    maximumSpeed: "",
-    range: "",
-    serviceCeiling: "",
-
-    radarNameType: "",
-    navigationSystem: "",
-    cockpitTechnology: "",
-    flightControlSystem: "",
-    specialTechnologiesEn: "",
-    specialTechnologiesHi: "",
-
-    developmentHistoryEn: "",
-    developmentHistoryHi: "",
-    firstFlightDetailsEn: "",
-    firstFlightDetailsHi: "",
-    developmentCountry: "",
-    indianServiceHistoryEn: "",
-    indianServiceHistoryHi: "",
-    manufacturingInIndiaEn: "",
-    manufacturingInIndiaHi: "",
-
-    iafRoleEn: "",
-    iafRoleHi: "",
-    iafIntroductionYear: "",
-    indianManufacturerEn: "",
-    indianManufacturerHi: "",
-    indigenousComponentsEn: "",
-    indigenousComponentsHi: "",
-    importantFactsEn: "",
-    importantFactsHi: "",
-
-    armamentOverviewEn: "",
-    armamentOverviewHi: "",
-  });
+  const [iafCategory, setIafCategory] = useState<IafKnowledgeCategory>("FIGHTER");
+  const [aircraftForm, setAircraftForm] = useState<AircraftFormState>(
+    createInitialAircraftForm
+  );
+  const [missileForm, setMissileForm] = useState<MissileFormState>(
+    createInitialMissileForm
+  );
   const [syncRequests, setSyncRequests] =
     useState<SyncRequestRow[]>(initialSyncRequests);
   const [syncingExamId, setSyncingExamId] = useState<string | null>(null);
@@ -1127,143 +1090,53 @@ export function AdminClient({
   function resetIafForm() {
     setEditingIafItemId(null);
     setIafImageFiles([]);
-    setIafForm({
-      category: "FIGHTER",
-      nameEn: "",
-      nameHi: "",
-      roleEn: "",
-      roleHi: "",
-      origin: "",
-      factEn: "",
-      factHi: "",
-      imageUrl: "",
+    setIafExistingImageUrl("");
+    setIafCategory("FIGHTER");
+    setAircraftForm(createInitialAircraftForm());
+    setMissileForm(createInitialMissileForm());
+  }
 
-      officialNameEn: "",
-      officialNameHi: "",
-      manufacturerEn: "",
-      manufacturerHi: "",
-      firstFlight: "",
-      iafInduction: "",
-      aircraftGeneration: "",
-      natoReportingName: "",
-
-      length: "",
-      wingspan: "",
-      height: "",
-      emptyWeight: "",
-      maximumTakeoffWeight: "",
-      crewCapacity: "",
-
-      engineName: "",
-      engineManufacturer: "",
-      numberOfEngines: "",
-      maximumSpeed: "",
-      range: "",
-      serviceCeiling: "",
-
-      radarNameType: "",
-      navigationSystem: "",
-      cockpitTechnology: "",
-      flightControlSystem: "",
-      specialTechnologiesEn: "",
-      specialTechnologiesHi: "",
-
-      developmentHistoryEn: "",
-      developmentHistoryHi: "",
-      firstFlightDetailsEn: "",
-      firstFlightDetailsHi: "",
-      developmentCountry: "",
-      indianServiceHistoryEn: "",
-      indianServiceHistoryHi: "",
-      manufacturingInIndiaEn: "",
-      manufacturingInIndiaHi: "",
-
-      iafRoleEn: "",
-      iafRoleHi: "",
-      iafIntroductionYear: "",
-      indianManufacturerEn: "",
-      indianManufacturerHi: "",
-      indigenousComponentsEn: "",
-      indigenousComponentsHi: "",
-      importantFactsEn: "",
-      importantFactsHi: "",
-
-      armamentOverviewEn: "",
-      armamentOverviewHi: "",
-    });
+  function handleSelectIafCategory(nextCategory: IafKnowledgeCategory) {
+    const wasMissile = isMissileCategory(iafCategory);
+    const willBeMissile = isMissileCategory(nextCategory);
+    if (!wasMissile && willBeMissile) {
+      setMissileForm((prev) => syncCoreFieldsToMissileForm(aircraftForm, prev));
+    } else if (wasMissile && !willBeMissile) {
+      setAircraftForm((prev) => syncCoreFieldsToAircraftForm(missileForm, prev));
+    }
+    setIafCategory(nextCategory);
   }
 
   function handleEditIafKnowledge(item: AdminIafKnowledgeItem) {
+    const nextCategory = (item.category || "FIGHTER") as IafKnowledgeCategory;
     setEditingIafItemId(item.id);
     setIafImageFiles([]);
-    setIafForm({
-      category: item.category,
-      nameEn: item.nameEn,
-      nameHi: item.nameHi,
-      roleEn: item.roleEn,
-      roleHi: item.roleHi,
-      origin: item.origin,
-      factEn: item.factEn,
-      factHi: item.factHi,
-      imageUrl: item.imageUrl || "",
-
-      officialNameEn: item.officialNameEn || "",
-      officialNameHi: item.officialNameHi || "",
-      manufacturerEn: item.manufacturerEn || "",
-      manufacturerHi: item.manufacturerHi || "",
-      firstFlight: item.firstFlight || "",
-      iafInduction: item.iafInduction || "",
-      aircraftGeneration: item.aircraftGeneration || "",
-      natoReportingName: item.natoReportingName || "",
-
-      length: item.length || "",
-      wingspan: item.wingspan || "",
-      height: item.height || "",
-      emptyWeight: item.emptyWeight || "",
-      maximumTakeoffWeight: item.maximumTakeoffWeight || "",
-      crewCapacity: item.crewCapacity || "",
-
-      engineName: item.engineName || "",
-      engineManufacturer: item.engineManufacturer || "",
-      numberOfEngines: item.numberOfEngines || "",
-      maximumSpeed: item.maximumSpeed || "",
-      range: item.range || "",
-      serviceCeiling: item.serviceCeiling || "",
-
-      radarNameType: item.radarNameType || "",
-      navigationSystem: item.navigationSystem || "",
-      cockpitTechnology: item.cockpitTechnology || "",
-      flightControlSystem: item.flightControlSystem || "",
-      specialTechnologiesEn: item.specialTechnologiesEn || "",
-      specialTechnologiesHi: item.specialTechnologiesHi || "",
-
-      developmentHistoryEn: item.developmentHistoryEn || "",
-      developmentHistoryHi: item.developmentHistoryHi || "",
-      firstFlightDetailsEn: item.firstFlightDetailsEn || "",
-      firstFlightDetailsHi: item.firstFlightDetailsHi || "",
-      developmentCountry: item.developmentCountry || "",
-      indianServiceHistoryEn: item.indianServiceHistoryEn || "",
-      indianServiceHistoryHi: item.indianServiceHistoryHi || "",
-      manufacturingInIndiaEn: item.manufacturingInIndiaEn || "",
-      manufacturingInIndiaHi: item.manufacturingInIndiaHi || "",
-
-      iafRoleEn: item.iafRoleEn || "",
-      iafRoleHi: item.iafRoleHi || "",
-      iafIntroductionYear: item.iafIntroductionYear || "",
-      indianManufacturerEn: item.indianManufacturerEn || "",
-      indianManufacturerHi: item.indianManufacturerHi || "",
-      indigenousComponentsEn: item.indigenousComponentsEn || "",
-      indigenousComponentsHi: item.indigenousComponentsHi || "",
-      importantFactsEn: item.importantFactsEn || "",
-      importantFactsHi: item.importantFactsHi || "",
-
-      armamentOverviewEn: item.armamentOverviewEn || "",
-      armamentOverviewHi: item.armamentOverviewHi || "",
-    });
+    setIafExistingImageUrl(item.imageUrl || "");
+    setIafCategory(nextCategory);
+    if (isMissileCategory(nextCategory)) {
+      setMissileForm(missileFormFromDbItem(item));
+      setAircraftForm(createInitialAircraftForm());
+    } else {
+      setAircraftForm(aircraftFormFromDbItem(item));
+      setMissileForm(createInitialMissileForm());
+    }
   }
 
   async function handleSaveIafKnowledge(e: React.FormEvent) {
     e.preventDefault();
+
+    const isMissile = isMissileCategory(iafCategory);
+    const entryLabelLower = isMissile ? "missile" : "aircraft";
+    const entryLabelTitle = isMissile ? "Missile" : "Aircraft";
+
+    const validationError = isMissile
+      ? validateMissileClientForm(missileForm)
+      : validateAircraftClientForm(aircraftForm);
+
+    if (validationError) {
+      notify(validationError, true);
+      return;
+    }
 
     if (iafImageFiles.length > 10) {
       notify("Please select a maximum of 10 photos at a time.", true);
@@ -1296,15 +1169,20 @@ export function AdminClient({
       }
 
       const isEditing = Boolean(editingIafItemId);
+      const normalizedDbFields = isMissile
+        ? buildDbFieldsFromMissileForm(missileForm)
+        : buildDbFieldsFromAircraftForm(aircraftForm);
 
       const payload = isEditing
         ? {
-            ...iafForm,
+            category: iafCategory,
+            ...normalizedDbFields,
             photoUrlsToAdd: uploadedPhotoUrls,
           }
         : {
-            ...iafForm,
-            imageUrl: uploadedPhotoUrls[0] || iafForm.imageUrl,
+            category: iafCategory,
+            ...normalizedDbFields,
+            imageUrl: uploadedPhotoUrls[0] || iafExistingImageUrl || null,
             photoUrls: uploadedPhotoUrls,
           };
 
@@ -1322,7 +1200,10 @@ export function AdminClient({
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        notify(data.error || "Could not save aircraft entry.", true);
+        notify(
+          data.error || `Could not save ${entryLabelLower} entry.`,
+          true
+        );
         return;
       }
 
@@ -1343,11 +1224,13 @@ export function AdminClient({
       await reloadIafKnowledge();
       resetIafForm();
       notifyWithSync(
-        isEditing ? "Aircraft entry updated." : "Aircraft entry added.",
+        isEditing
+          ? `${entryLabelTitle} entry updated.`
+          : `${entryLabelTitle} entry added.`,
         data.sync
       );
     } catch {
-      notify("Network error while saving aircraft entry.", true);
+      notify(`Network error while saving ${entryLabelLower} entry.`, true);
     }
   }
 
@@ -1377,8 +1260,11 @@ export function AdminClient({
       notify("Network error while removing photo.", true);
     }
   }
-  async function handleDeleteIafKnowledge(id: string) {
-    if (!window.confirm("Delete this aircraft entry?")) return;
+  async function handleDeleteIafKnowledge(id: string, itemCategory?: string) {
+    const isMissile = isMissileCategory(itemCategory);
+    const labelLower = isMissile ? "missile" : "aircraft";
+    const labelTitle = isMissile ? "Missile" : "Aircraft";
+    if (!window.confirm(`Delete this ${labelLower} entry?`)) return;
 
     try {
       const res = await fetch(`/api/admin/iaf-knowledge/${id}`, {
@@ -1389,12 +1275,12 @@ export function AdminClient({
       if (res.ok) {
         setIafKnowledgeItems((prev) => prev.filter((item) => item.id !== id));
         if (editingIafItemId === id) resetIafForm();
-        notify("Aircraft entry deleted.");
+        notify(`${labelTitle} entry deleted.`);
       } else {
-        notify(data.error || "Could not delete aircraft entry.", true);
+        notify(data.error || `Could not delete ${labelLower} entry.`, true);
       }
     } catch {
-      notify("Network error while deleting aircraft entry.", true);
+      notify(`Network error while deleting ${labelLower} entry.`, true);
     }
   }
   async function reloadIafOverview(): Promise<boolean> {
@@ -3598,7 +3484,13 @@ async function handleExplanationFileSelect(
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-bold text-slate-900">
-                {editingIafItemId ? "Edit Aircraft Entry" : "Add Aircraft Entry"}
+                {editingIafItemId
+                  ? isMissileCategory(iafCategory)
+                    ? "Edit Missile Entry"
+                    : "Edit Aircraft Entry"
+                  : isMissileCategory(iafCategory)
+                    ? "Add Missile Entry"
+                    : "Add Aircraft Entry"}
               </h2>
               {editingIafItemId && (
                 <button
@@ -3615,240 +3507,423 @@ async function handleExplanationFileSelect(
               <label className="block text-xs font-semibold text-slate-600 mb-1">Category</label>
               <select
                 required
-                value={iafForm.category}
-                onChange={(e) => setIafForm({ ...iafForm, category: e.target.value })}
+                value={iafCategory}
+                onChange={(e) =>
+                  handleSelectIafCategory(e.target.value as IafKnowledgeCategory)
+                }
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
               >
-                <option value="FIGHTER">Fighter Aircraft</option>
-                <option value="TRANSPORT">Transport Aircraft</option>
-                <option value="HELICOPTERS">Helicopters</option>
-                <option value="AIR_DEFENCE">Air Defence</option>
-                <option value="TRAINING">Training Aircraft</option>
-                <option value="RADAR_AWACS">Radar & AWACS</option>
-                <option value="UAV">UAV</option>
-                <option value="MISSILES">Missiles</option>
+                {IAF_KNOWLEDGE_CATEGORY_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Name (English)</label>
-                <input
-                  required
-                  value={iafForm.nameEn}
-                  onChange={(e) => setIafForm({ ...iafForm, nameEn: e.target.value })}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                  placeholder="Aircraft name"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Name (Hindi)</label>
-                <input
-                  required
-                  value={iafForm.nameHi}
-                  onChange={(e) => setIafForm({ ...iafForm, nameHi: e.target.value })}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                  placeholder="विमान का नाम"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Country of Origin</label>
-              <input
-                value={iafForm.origin}
-                onChange={(e) => setIafForm({ ...iafForm, origin: e.target.value })}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                placeholder="e.g. India"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Role / Description (English)</label>
-              <textarea
-                required
-                rows={2}
-                value={iafForm.roleEn}
-                onChange={(e) => setIafForm({ ...iafForm, roleEn: e.target.value })}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">भूमिका / विवरण (Hindi)</label>
-              <textarea
-                required
-                rows={2}
-                value={iafForm.roleHi}
-                onChange={(e) => setIafForm({ ...iafForm, roleHi: e.target.value })}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Key Fact (English)</label>
-              <textarea
-                rows={2}
-                value={iafForm.factEn}
-                onChange={(e) => setIafForm({ ...iafForm, factEn: e.target.value })}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">मुख्य जानकारी (Hindi)</label>
-              <textarea
-                rows={2}
-                value={iafForm.factHi}
-                onChange={(e) => setIafForm({ ...iafForm, factHi: e.target.value })}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-              />
-            </div>
-
-            {/* A-G: Extended Aircraft Information */}
-            {[
-              {
-                title: "A. Basic Information",
-                fields: [
-                  { key: "officialNameEn", label: "Full Official Name (English)" },
-                  { key: "officialNameHi", label: "पूरा आधिकारिक नाम (Hindi)" },
-                  { key: "manufacturerEn", label: "Manufacturer (English)" },
-                  { key: "manufacturerHi", label: "निर्माता (Hindi)" },
-                  { key: "firstFlight", label: "First Flight" },
-                  { key: "iafInduction", label: "Induction into IAF" },
-                  { key: "aircraftGeneration", label: "Aircraft Generation" },
-                  { key: "natoReportingName", label: "NATO Reporting Name (if applicable)" },
-                ],
-              },
-              {
-                title: "B. Technical Specifications",
-                fields: [
-                  { key: "length", label: "Length" },
-                  { key: "wingspan", label: "Wingspan" },
-                  { key: "height", label: "Height" },
-                  { key: "emptyWeight", label: "Empty Weight" },
-                  { key: "maximumTakeoffWeight", label: "Maximum Take-off Weight" },
-                  { key: "crewCapacity", label: "Crew Capacity" },
-                ],
-              },
-              {
-                title: "C. Engine & Performance",
-                fields: [
-                  { key: "engineName", label: "Engine Name" },
-                  { key: "engineManufacturer", label: "Engine Manufacturer" },
-                  { key: "numberOfEngines", label: "Number of Engines" },
-                  { key: "maximumSpeed", label: "Maximum Speed" },
-                  { key: "range", label: "Range" },
-                  { key: "serviceCeiling", label: "Service Ceiling" },
-                ],
-              },
-              {
-                title: "D. Avionics & Technology",
-                fields: [
-                  { key: "radarNameType", label: "Radar Name / Type" },
-                  { key: "navigationSystem", label: "Navigation System" },
-                  { key: "cockpitTechnology", label: "Cockpit Technology" },
-                  { key: "flightControlSystem", label: "Flight Control System" },
-                  { key: "specialTechnologiesEn", label: "Special Technologies (English)", multiline: true },
-                  { key: "specialTechnologiesHi", label: "विशेष तकनीक (Hindi)", multiline: true },
-                ],
-              },
-              {
-                title: "E. History & Development",
-                fields: [
-                  { key: "developmentHistoryEn", label: "Development History (English)", multiline: true },
-                  { key: "developmentHistoryHi", label: "विकास का इतिहास (Hindi)", multiline: true },
-                  { key: "firstFlightDetailsEn", label: "First Flight Details (English)", multiline: true },
-                  { key: "firstFlightDetailsHi", label: "पहली उड़ान का विवरण (Hindi)", multiline: true },
-                  { key: "developmentCountry", label: "Development Country" },
-                  { key: "indianServiceHistoryEn", label: "Indian Service History (English)", multiline: true },
-                  { key: "indianServiceHistoryHi", label: "भारतीय सेवा का इतिहास (Hindi)", multiline: true },
-                  { key: "manufacturingInIndiaEn", label: "Manufacturing in India (English)", multiline: true },
-                  { key: "manufacturingInIndiaHi", label: "भारत में निर्माण (Hindi)", multiline: true },
-                ],
-              },
-              {
-                title: "F. Indian Air Force Information",
-                fields: [
-                  { key: "iafRoleEn", label: "Role in IAF (English)", multiline: true },
-                  { key: "iafRoleHi", label: "IAF में भूमिका (Hindi)", multiline: true },
-                  { key: "iafIntroductionYear", label: "IAF Introduction Year" },
-                  { key: "indianManufacturerEn", label: "Indian Manufacturer (English)" },
-                  { key: "indianManufacturerHi", label: "भारतीय निर्माता (Hindi)" },
-                  { key: "indigenousComponentsEn", label: "Indigenous Components (English)", multiline: true },
-                  { key: "indigenousComponentsHi", label: "स्वदेशी घटक (Hindi)", multiline: true },
-                  { key: "importantFactsEn", label: "Important Facts (English)", multiline: true },
-                  { key: "importantFactsHi", label: "महत्वपूर्ण तथ्य (Hindi)", multiline: true },
-                ],
-              },
-              {
-                title: "G. Armament & Weapons Systems — General Overview",
-                fields: [
-                  { key: "armamentOverviewEn", label: "General Educational Overview (English)", multiline: true },
-                  { key: "armamentOverviewHi", label: "सामान्य शैक्षिक परिचय (Hindi)", multiline: true },
-                ],
-              },
-            ].map((section) => (
-              <section
-                key={section.title}
-                className="border border-slate-200 rounded-xl p-3 space-y-3"
-              >
-                <h3 className="text-sm font-bold text-[#0B2545]">
-                  {section.title}
-                </h3>
-
-                <div className="grid grid-cols-1 gap-3">
-                  {section.fields.map((field) => {
-                    const fieldKey = field.key as keyof typeof iafForm;
-
-                    return (
-                      <div key={field.key}>
-                        <label className="block text-xs font-semibold text-slate-600 mb-1">
-                          {field.label}
-                        </label>
-
-                        {field.multiline ? (
-                          <textarea
-                            rows={3}
-                            value={iafForm[fieldKey]}
-                            onChange={(e) =>
-                              setIafForm({
-                                ...iafForm,
-                                [fieldKey]: e.target.value,
-                              })
-                            }
-                            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                          />
-                        ) : (
-                          <input
-                            type="text"
-                            value={iafForm[fieldKey]}
-                            onChange={(e) =>
-                              setIafForm({
-                                ...iafForm,
-                                [fieldKey]: e.target.value,
-                              })
-                            }
-                            className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
+            {!isMissileCategory(iafCategory) ? (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Name (English)</label>
+                    <input
+                      required
+                      value={aircraftForm.nameEn}
+                      onChange={(e) =>
+                        setAircraftForm({ ...aircraftForm, nameEn: e.target.value })
+                      }
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                      placeholder="Aircraft name"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Name (Hindi)</label>
+                    <input
+                      required
+                      value={aircraftForm.nameHi}
+                      onChange={(e) =>
+                        setAircraftForm({ ...aircraftForm, nameHi: e.target.value })
+                      }
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                      placeholder="विमान का नाम"
+                    />
+                  </div>
                 </div>
 
-                {section.title.startsWith("G.") && (
-                  <p className="text-xs text-slate-500">
-                    Enter only a general, educational and non-operational overview.
-                    Avoid specific weapon models, operational procedures or deployment details.
-                  </p>
-                )}
-              </section>
-            ))}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Country of Origin</label>
+                  <input
+                    value={aircraftForm.origin}
+                    onChange={(e) =>
+                      setAircraftForm({ ...aircraftForm, origin: e.target.value })
+                    }
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                    placeholder="e.g. India"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Role / Description (English)</label>
+                  <textarea
+                    required
+                    rows={2}
+                    value={aircraftForm.roleEn}
+                    onChange={(e) =>
+                      setAircraftForm({ ...aircraftForm, roleEn: e.target.value })
+                    }
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">भूमिका / विवरण (Hindi)</label>
+                  <textarea
+                    required
+                    rows={2}
+                    value={aircraftForm.roleHi}
+                    onChange={(e) =>
+                      setAircraftForm({ ...aircraftForm, roleHi: e.target.value })
+                    }
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Key Fact (English)</label>
+                  <textarea
+                    rows={2}
+                    value={aircraftForm.factEn}
+                    onChange={(e) =>
+                      setAircraftForm({ ...aircraftForm, factEn: e.target.value })
+                    }
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">मुख्य जानकारी (Hindi)</label>
+                  <textarea
+                    rows={2}
+                    value={aircraftForm.factHi}
+                    onChange={(e) =>
+                      setAircraftForm({ ...aircraftForm, factHi: e.target.value })
+                    }
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+
+                {/* A-G: Extended Aircraft Information */}
+                {AIRCRAFT_FORM_SECTIONS.map((section) => (
+                  <section
+                    key={section.title}
+                    className="border border-slate-200 rounded-xl p-3 space-y-3"
+                  >
+                    <h3 className="text-sm font-bold text-[#0B2545]">
+                      {section.title}
+                    </h3>
+
+                    <div className="grid grid-cols-1 gap-3">
+                      {section.fields.map((field) => (
+                        <div key={field.key}>
+                          <label className="block text-xs font-semibold text-slate-600 mb-1">
+                            {field.label}
+                          </label>
+
+                          {field.multiline ? (
+                            <textarea
+                              rows={3}
+                              value={aircraftForm[field.key]}
+                              onChange={(e) =>
+                                setAircraftForm({
+                                  ...aircraftForm,
+                                  [field.key]: e.target.value,
+                                })
+                              }
+                              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                            />
+                          ) : (
+                            <input
+                              type="text"
+                              value={aircraftForm[field.key]}
+                              onChange={(e) =>
+                                setAircraftForm({
+                                  ...aircraftForm,
+                                  [field.key]: e.target.value,
+                                })
+                              }
+                              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                            />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {section.title.startsWith("G.") && (
+                      <p className="text-xs text-slate-500">
+                        Enter only a general, educational and non-operational overview.
+                        Avoid specific weapon models, operational procedures or deployment details.
+                      </p>
+                    )}
+                  </section>
+                ))}
+              </>
+            ) : (
+              <>
+                <section className="border border-slate-200 rounded-xl p-3 space-y-3">
+                  <h3 className="text-sm font-bold text-[#0B2545]">
+                    Basic Information
+                  </h3>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Name (English)
+                      </label>
+                      <input
+                        required
+                        value={missileForm.nameEn}
+                        onChange={(e) =>
+                          setMissileForm({ ...missileForm, nameEn: e.target.value })
+                        }
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                        placeholder="Missile name"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Name (Hindi)
+                      </label>
+                      <input
+                        required
+                        value={missileForm.nameHi}
+                        onChange={(e) =>
+                          setMissileForm({ ...missileForm, nameHi: e.target.value })
+                        }
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                        placeholder="मिसाइल का नाम"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Missile Category
+                      </label>
+                      <input
+                        type="text"
+                        value={missileForm.missileCategory}
+                        onChange={(e) =>
+                          setMissileForm({
+                            ...missileForm,
+                            missileCategory: e.target.value,
+                          })
+                        }
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                        placeholder="e.g. Cruise Missile, Air-to-Air, SAM"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Country of Origin
+                      </label>
+                      <input
+                        type="text"
+                        value={missileForm.origin}
+                        onChange={(e) =>
+                          setMissileForm({ ...missileForm, origin: e.target.value })
+                        }
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                        placeholder="e.g. India"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Developer / Manufacturer
+                      </label>
+                      <input
+                        type="text"
+                        value={missileForm.developerManufacturer}
+                        onChange={(e) =>
+                          setMissileForm({
+                            ...missileForm,
+                            developerManufacturer: e.target.value,
+                          })
+                        }
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                        placeholder="e.g. DRDO / BDL"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Full Official Name
+                      </label>
+                      <input
+                        type="text"
+                        value={missileForm.officialName}
+                        onChange={(e) =>
+                          setMissileForm({
+                            ...missileForm,
+                            officialName: e.target.value,
+                          })
+                        }
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                        placeholder="Official designation"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Role / Description (English)
+                    </label>
+                    <textarea
+                      required
+                      rows={2}
+                      value={missileForm.roleEn}
+                      onChange={(e) =>
+                        setMissileForm({ ...missileForm, roleEn: e.target.value })
+                      }
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      भूमिका / विवरण (Hindi)
+                    </label>
+                    <textarea
+                      required
+                      rows={2}
+                      value={missileForm.roleHi}
+                      onChange={(e) =>
+                        setMissileForm({ ...missileForm, roleHi: e.target.value })
+                      }
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Key Fact (English)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={missileForm.factEn}
+                      onChange={(e) =>
+                        setMissileForm({ ...missileForm, factEn: e.target.value })
+                      }
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      मुख्य जानकारी (Hindi)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={missileForm.factHi}
+                      onChange={(e) =>
+                        setMissileForm({ ...missileForm, factHi: e.target.value })
+                      }
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                    />
+                  </div>
+                </section>
+
+                {/* A-E: Extended Educational Missile Sections */}
+                {MISSILE_FORM_SECTIONS.map((section) => (
+                  <section
+                    key={section.title}
+                    className="border border-slate-200 rounded-xl p-3 space-y-3"
+                  >
+                    <h3 className="text-sm font-bold text-[#0B2545]">
+                      {section.title}
+                    </h3>
+
+                    <div className="grid grid-cols-1 gap-3">
+                      {section.fields.map((field) => (
+                        <div key={field.key}>
+                          <label className="block text-xs font-semibold text-slate-600 mb-1">
+                            {field.label}
+                          </label>
+
+                          {field.options ? (
+                            <select
+                              value={missileForm[field.key]}
+                              onChange={(e) =>
+                                setMissileForm({
+                                  ...missileForm,
+                                  [field.key]: e.target.value,
+                                })
+                              }
+                              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
+                            >
+                              <option value="">Select service branch...</option>
+                              {field.options.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt}
+                                </option>
+                              ))}
+                              {missileForm[field.key] &&
+                                !field.options.includes(missileForm[field.key]) && (
+                                  <option value={missileForm[field.key]}>
+                                    {missileForm[field.key]}
+                                  </option>
+                                )}
+                            </select>
+                          ) : field.multiline ? (
+                            <textarea
+                              rows={3}
+                              value={missileForm[field.key]}
+                              onChange={(e) =>
+                                setMissileForm({
+                                  ...missileForm,
+                                  [field.key]: e.target.value,
+                                })
+                              }
+                              placeholder={field.placeholder}
+                              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                            />
+                          ) : (
+                            <input
+                              type="text"
+                              value={missileForm[field.key]}
+                              onChange={(e) =>
+                                setMissileForm({
+                                  ...missileForm,
+                                  [field.key]: e.target.value,
+                                })
+                              }
+                              placeholder={field.placeholder}
+                              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+                            />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {section.educationalNote && (
+                      <p className="text-xs text-slate-500">
+                        Enter only general, educational, and non-operational
+                        information. Avoid classified specifications or
+                        operational deployment details.
+                      </p>
+                    )}
+                  </section>
+                ))}
+              </>
+            )}
 
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Aircraft Photos (Select Multiple)
+                {isMissileCategory(iafCategory)
+                  ? "Missile Photos (Select Multiple)"
+                  : "Aircraft Photos (Select Multiple)"}
               </label>
               <input
                 type="file"
@@ -3932,7 +4007,13 @@ async function handleExplanationFileSelect(
               type="submit"
               className="w-full px-5 py-2.5 rounded-lg bg-[#0B2545] hover:bg-[#133B6E] text-white text-sm font-semibold"
             >
-              {editingIafItemId ? "Update Entry" : "Save Aircraft Entry"}
+              {editingIafItemId
+                ? isMissileCategory(iafCategory)
+                  ? "Update Missile Entry"
+                  : "Update Aircraft Entry"
+                : isMissileCategory(iafCategory)
+                  ? "Save Missile Entry"
+                  : "Save Aircraft Entry"}
             </button>
           </form>
 
@@ -4051,9 +4132,22 @@ async function handleExplanationFileSelect(
                     </div>
 
                     <div className="flex-1 min-w-0">
-                      <h3 className="font-bold text-slate-900">{item.nameEn}</h3>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-bold text-slate-900">{item.nameEn}</h3>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                            isMissileCategory(item.category)
+                              ? "bg-amber-50 text-amber-800 border border-amber-200"
+                              : "bg-sky-50 text-sky-800 border border-sky-200"
+                          }`}
+                        >
+                          {isMissileCategory(item.category) ? "Missile" : "Aircraft"}
+                        </span>
+                      </div>
                       <p className="text-sm text-slate-600">{item.nameHi}</p>
-                      <p className="text-xs text-sky-700 mt-1">{item.category} · {item.origin || "Origin not specified"}</p>
+                      <p className="text-xs text-sky-700 mt-1">
+                        {item.category} · {item.origin || "Origin not specified"}
+                      </p>
                     </div>
 
                     <div className="flex gap-2">
@@ -4067,7 +4161,9 @@ async function handleExplanationFileSelect(
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleDeleteIafKnowledge(item.id)}
+                        onClick={() =>
+                          void handleDeleteIafKnowledge(item.id, item.category)
+                        }
                         className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-rose-50 text-rose-700 text-xs font-semibold"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
