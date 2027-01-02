@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Calendar, Clock, Filter, Play, RotateCcw } from "lucide-react";
 import { useLanguage } from "@/components/LanguageProvider";
+import { startOnlineExamAttempt } from "@/lib/exam-start-client";
 import {
   DIFFICULTIES,
   EXAM_TRACKS,
@@ -103,27 +104,20 @@ export function TestsCatalogClient({ exams }: { exams: CatalogExam[] }) {
 
   async function startExam(examId: string, forceNew = false) {
     setStartingId(examId);
-    try {
-      const res = await fetch("/api/attempts/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ examId, forceNew, preferredLang: lang }),
-      });
-      const data = await res.json();
-      if (res.ok && data.attemptId) {
-        router.push(`/exam/${data.attemptId}`);
-      } else {
-        alert(data.error || t("Could not start examination.", "परीक्षा शुरू नहीं हो सकी।"));
-        setStartingId(null);
-      }
-    } catch {
-      alert(
-        t(
-          "Internet connection required for Online Examination.",
-          "ऑनलाइन परीक्षा शुरू करने के लिए इंटरनेट कनेक्शन आवश्यक है।"
-        )
-      );
-      setStartingId(null);
+    const result = await startOnlineExamAttempt({
+      examId,
+      forceNew,
+      preferredLang: lang,
+      uiLang: lang,
+    });
+    if (result.ok) {
+      router.push(`/exam/${result.attemptId}`);
+      return;
+    }
+    alert(result.message);
+    setStartingId(null);
+    if (result.redirectToLogin) {
+      router.push("/login");
     }
   }
 
@@ -296,15 +290,17 @@ export function TestsCatalogClient({ exams }: { exams: CatalogExam[] }) {
                       <>
                         <button
                           type="button"
+                          disabled={startingId === exam.id}
                           onClick={() => startExam(exam.id, true)}
-                          className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
                         >
                           {t("Restart", "नया शुरू")}
                         </button>
                         <button
                           type="button"
+                          disabled={startingId === exam.id}
                           onClick={() => startExam(exam.id, false)}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold disabled:opacity-60"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
                           <span>{t("Resume", "जारी रखें")}</span>

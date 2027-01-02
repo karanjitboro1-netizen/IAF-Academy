@@ -164,7 +164,9 @@ export function CbtExamClient({ initialData }: { initialData: CbtInitialData }) 
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         });
-        const data = await res.json();
+        const data = (await res.json().catch(() => null)) as {
+          expired?: boolean;
+        } | null;
         if (data?.expired) {
           router.replace(`/results/${initialData.attempt.id}`);
           return;
@@ -199,7 +201,13 @@ export function CbtExamClient({ initialData }: { initialData: CbtInitialData }) 
         router.replace(`/results/${initialData.attempt.id}`);
         router.refresh();
       } else {
-        setSubmitError("Could not submit test. Please check your connection and try again.");
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        setSubmitError(
+          res.status === 401
+            ? "Session expired. Please sign in again and resubmit."
+            : data?.error ||
+                "Could not submit test. Please check your connection and try again."
+        );
         submittingRef.current = false;
         setSubmitting(false);
       }

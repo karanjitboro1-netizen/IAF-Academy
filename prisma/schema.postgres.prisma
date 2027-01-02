@@ -288,6 +288,7 @@ model TestAttempt {
   userId               String              @default("cadet-primary")
   accountRole          String              @default("CADET")
   candidateName        String              @default("Cadet")
+  clientRequestId      String?
   status               String              @default("IN_PROGRESS")
   preferredLang        String              @default("en")
   startedAt            DateTime            @default(now())
@@ -311,6 +312,7 @@ model TestAttempt {
   pauseEvents          AttemptPauseEvent[]
   exam                 Exam                @relation(fields: [examId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, examId, clientRequestId])
   @@index([examId, status])
   @@index([userId, status])
   @@index([accountRole, status])

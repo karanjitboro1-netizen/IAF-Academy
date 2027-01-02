@@ -9,6 +9,10 @@ import React, {
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
+import {
+  probeBackendConnectivity,
+  type ConnectivityState,
+} from "@/lib/exam-start-client";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -17,6 +21,7 @@ interface BeforeInstallPromptEvent extends Event {
 
 interface PwaContextValue {
   isOnline: boolean;
+  connectivityState: ConnectivityState;
   checkingConnection: boolean;
   canInstall: boolean;
   isStandalone: boolean;
@@ -33,6 +38,7 @@ interface PwaContextValue {
 
 const PwaContext = createContext<PwaContextValue>({
   isOnline: true,
+  connectivityState: "ONLINE",
   checkingConnection: false,
   canInstall: false,
   isStandalone: false,
@@ -60,7 +66,9 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 
 export function PwaProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const [isOnline, setIsOnline] = useState(true);
+  const [connectivityState, setConnectivityState] =
+    useState<ConnectivityState>("ONLINE");
+  const isOnline = connectivityState !== "OFFLINE";
   const [checkingConnection, setCheckingConnection] = useState(false);
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
@@ -79,23 +87,14 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
 
   const verifyConnectivity = useCallback(async (showSpinner = false) => {
     if (showSpinner) setCheckingConnection(true);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
     try {
-      const res = await fetch("/api/health", {
-        method: "GET",
-        cache: "no-store",
-        signal: controller.signal,
+      const probe = await probeBackendConnectivity({
+        timeoutMs: 4000,
+        maxAttempts: 2,
+        retryDelayMs: 250,
       });
-      clearTimeout(timer);
-      // Any valid HTTP response from our origin confirms server reachability
-      const reachable = res.status > 0;
-      setIsOnline(reachable);
-      return reachable;
-    } catch {
-      clearTimeout(timer);
-      setIsOnline(false);
-      return false;
+      setConnectivityState(probe.state);
+      return probe.state !== "OFFLINE";
     } finally {
       if (showSpinner) setCheckingConnection(false);
     }
@@ -388,6 +387,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     <PwaContext.Provider
       value={{
         isOnline,
+        connectivityState,
         checkingConnection,
         canInstall: Boolean(deferredPrompt),
         isStandalone,

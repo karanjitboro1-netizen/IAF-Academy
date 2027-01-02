@@ -13,6 +13,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useLanguage } from "@/components/LanguageProvider";
+import { startOnlineExamAttempt } from "@/lib/exam-start-client";
 import { SUBJECTS, type SubjectCode } from "@/lib/constants";
 import { formatDateIST } from "@/lib/i18n";
 import type { SectionSummary } from "@/lib/evaluator";
@@ -91,30 +92,20 @@ export function ResultsClient({ attempt, exam, questions }: ResultsProps) {
 
   async function handleRetake() {
     setRetaking(true);
-    try {
-      const res = await fetch("/api/attempts/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          examId: exam.id,
-          forceNew: true,
-          preferredLang: lang,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.attemptId) {
-        router.push(`/exam/${data.attemptId}`);
-      } else {
-        setRetaking(false);
-      }
-    } catch {
-      alert(
-        t(
-          "Internet connection required for Online Examination.",
-          "ऑनलाइन परीक्षा शुरू करने के लिए इंटरनेट कनेक्शन आवश्यक है।"
-        )
-      );
-      setRetaking(false);
+    const result = await startOnlineExamAttempt({
+      examId: exam.id,
+      forceNew: true,
+      preferredLang: lang,
+      uiLang: lang,
+    });
+    if (result.ok) {
+      router.push(`/exam/${result.attemptId}`);
+      return;
+    }
+    alert(result.message);
+    setRetaking(false);
+    if (result.redirectToLogin) {
+      router.push("/login");
     }
   }
 

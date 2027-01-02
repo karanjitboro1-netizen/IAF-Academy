@@ -1,91 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { finalizeAttemptInDb } from "@/lib/attempt-service";
 import { safeParseOptions } from "@/lib/constants";
-import { evaluateAttempt } from "@/lib/evaluator";
 import { requireAuthenticated } from "@/lib/rbac";
-
-async function finalizeAttempt(attemptId: string) {
-  const attempt = await prisma.testAttempt.findUnique({
-    where: { id: attemptId },
-    include: {
-      exam: {
-        include: {
-          questions: {
-            include: { question: true },
-            orderBy: { orderIndex: "asc" },
-          },
-        },
-      },
-      answers: true,
-    },
-  });
-  if (!attempt) return null;
-  if (attempt.status === "COMPLETED") return attempt;
-
-  const answerMap = new Map(attempt.answers.map((a) => [a.questionId, a]));
-  const evalResult = evaluateAttempt(
-    attempt.exam.questions.map((eq) => ({
-      questionId: eq.questionId,
-      subject: eq.question.subject,
-      sectionName: eq.sectionName,
-      correctOption: eq.question.correctOption,
-      selectedOption: answerMap.get(eq.questionId)?.selectedOption ?? null,
-    })),
-    attempt.exam.marksPerCorrect,
-    attempt.exam.negativeMarks
-  );
-
-  const elapsedSeconds = Math.min(
-    attempt.exam.durationMinutes * 60,
-    Math.max(0, Math.round((Date.now() - attempt.startedAt.getTime()) / 1000))
-  );
-
-  await prisma.$transaction(async (tx) => {
-    for (const r of evalResult.itemResults) {
-      await tx.attemptAnswer.updateMany({
-        where: { attemptId, questionId: r.questionId },
-        data: { isCorrect: r.isCorrect },
-      });
-    }
-    await tx.testAttempt.update({
-      where: { id: attemptId },
-      data: {
-        status: "COMPLETED",
-        isPaused: false,
-        pausedAt: null,
-        submittedAt: new Date(),
-        remainingSeconds: Math.max(
-          0,
-          attempt.exam.durationMinutes * 60 - elapsedSeconds
-        ),
-        timeSpentSeconds: elapsedSeconds,
-        totalQuestions: evalResult.totalQuestions,
-        correctCount: evalResult.correctCount,
-        incorrectCount: evalResult.incorrectCount,
-        unattemptedCount: evalResult.unattemptedCount,
-        score: evalResult.score,
-        maxScore: evalResult.maxScore,
-        percentage: evalResult.percentage,
-        sectionBreakdown: JSON.stringify(evalResult.sectionBreakdown),
-      },
-    });
-  });
-
-  return prisma.testAttempt.findUnique({
-    where: { id: attemptId },
-    include: {
-      exam: {
-        include: {
-          questions: {
-            include: { question: true },
-            orderBy: { orderIndex: "asc" },
-          },
-        },
-      },
-      answers: true,
-    },
-  });
-}
 
 export async function GET(
   _request: Request,
@@ -174,7 +91,7 @@ export async function GET(
     !attempt.isPaused &&
     Date.now() >= attempt.expiresAt.getTime()
   ) {
-    attempt = await finalizeAttempt(attempt.id);
+    attempt = await finalizeAttemptInDb(attempt.id);
     if (!attempt) {
       return NextResponse.json({ error: "Attempt not found" }, { status: 404 });
     }
@@ -310,7 +227,7 @@ export async function PATCH(
   }
 
   if (Date.now() >= attempt.expiresAt.getTime()) {
-    await finalizeAttempt(id);
+    await finalizeAttemptInDb(id);
     return NextResponse.json({ expired: true, status: "COMPLETED" });
   }
 

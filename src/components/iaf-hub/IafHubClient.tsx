@@ -18,6 +18,7 @@ import {
   Target,
 } from "lucide-react";
 import { useLanguage } from "@/components/LanguageProvider";
+import { startOnlineExamAttempt } from "@/lib/exam-start-client";
 import {
   type IafAircraft,
   IAF_FLEET,
@@ -428,26 +429,19 @@ export function IafHubClient({
       return;
     }
     setStarting(true);
-    try {
-      const res = await fetch("/api/attempts/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ examId: iafExamId, preferredLang: lang }),
-      });
-      const data = await res.json();
-      if (res.ok && data.attemptId) {
-        router.push(`/exam/${data.attemptId}`);
-      } else {
-        setStarting(false);
-      }
-    } catch {
-      alert(
-        t(
-          "Internet connection required for Online Examination.",
-          "ऑनलाइन परीक्षा शुरू करने के लिए इंटरनेट कनेक्शन आवश्यक है।"
-        )
-      );
-      setStarting(false);
+    const result = await startOnlineExamAttempt({
+      examId: iafExamId,
+      preferredLang: lang,
+      uiLang: lang,
+    });
+    if (result.ok) {
+      router.push(`/exam/${result.attemptId}`);
+      return;
+    }
+    alert(result.message);
+    setStarting(false);
+    if (result.redirectToLogin) {
+      router.push("/login");
     }
   }
 

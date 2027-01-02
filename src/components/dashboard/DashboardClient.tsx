@@ -17,6 +17,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { useLanguage } from "@/components/LanguageProvider";
+import { startOnlineExamAttempt } from "@/lib/exam-start-client";
 import { DIFFICULTIES, SUBJECTS, type DifficultyCode, type SubjectCode } from "@/lib/constants";
 import { formatDateIST } from "@/lib/i18n";
 
@@ -121,27 +122,20 @@ export function DashboardClient({
 
   async function handleStartExam(examId: string, forceNew = false) {
     setStartingExamId(examId);
-    try {
-      const res = await fetch("/api/attempts/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ examId, forceNew, preferredLang: lang }),
-      });
-      const data = await res.json();
-      if (res.ok && data.attemptId) {
-        router.push(`/exam/${data.attemptId}`);
-      } else {
-        alert(data.error || t("Could not start examination.", "परीक्षा शुरू नहीं हो सकी।"));
-        setStartingExamId(null);
-      }
-    } catch {
-      alert(
-        t(
-          "Internet connection required for Online Examination.",
-          "ऑनलाइन परीक्षा शुरू करने के लिए इंटरनेट कनेक्शन आवश्यक है।"
-        )
-      );
-      setStartingExamId(null);
+    const result = await startOnlineExamAttempt({
+      examId,
+      forceNew,
+      preferredLang: lang,
+      uiLang: lang,
+    });
+    if (result.ok) {
+      router.push(`/exam/${result.attemptId}`);
+      return;
+    }
+    alert(result.message);
+    setStartingExamId(null);
+    if (result.redirectToLogin) {
+      router.push("/login");
     }
   }
 

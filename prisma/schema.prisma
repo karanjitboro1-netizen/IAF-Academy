@@ -288,6 +288,7 @@ model TestAttempt {
   userId               String              @default("cadet-primary")
   accountRole          String              @default("CADET") // OWNER | CADET | MENTOR
   candidateName        String              @default("Cadet")
+  clientRequestId      String?
   status               String              @default("IN_PROGRESS") // IN_PROGRESS | COMPLETED
   preferredLang        String              @default("en") // en | hi | both
   startedAt            DateTime            @default(now())
@@ -311,6 +312,7 @@ model TestAttempt {
   answers              AttemptAnswer[]
   pauseEvents          AttemptPauseEvent[]
 
+  @@unique([userId, examId, clientRequestId])
   @@index([examId, status])
   @@index([userId, status])
   @@index([accountRole, status])
